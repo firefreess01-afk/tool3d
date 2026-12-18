@@ -44,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--radius-mm", type=float, default=None, help="Override edit radius in mm")
     parser.add_argument("--stroke", action="store_true", help="Treat picked/given points as a continuous capsule stroke")
-    parser.add_argument("--use-llm", action="store_true", help="Use Gemini/OpenAI LLM to parse complex prompts")
+    parser.add_argument("--use-llm", action="store_true", help="Use Gemini (GEMINI_API_KEY) to parse complex prompts")
     parser.add_argument("--no-glb", action="store_true", help="Skip Draco+WebP GLB export")
     parser.add_argument("--no-draco", action="store_true", help="Export GLB without Draco compression")
     parser.add_argument("--no-preview", action="store_true", help="Skip Before/After close-up preview render")

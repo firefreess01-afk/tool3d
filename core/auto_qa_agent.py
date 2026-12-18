@@ -3,7 +3,7 @@
 Zero-dependency REST integration supporting:
   1. Google Gemini API (gemini-3.5-flash / gemini-3.5-flash-lite / gemini-3.6-flash / gemini-3.1-pro-preview)
   2. Ollama Local Vision LLMs (qwen2.5vl:7b / gemma3:12b / llama3.2-vision) — 100% free & offline
-  3. OpenAI-compatible Vision endpoints (OpenAI, LM Studio, vLLM)
+(OpenAI-compatible provider removed 2026-12-18; old configs fall back to Gemini.)
 
 3-Tier Strict Museum Acceptance Workflow:
   - Tier 1 (0-cost local evidence assembly):
@@ -45,7 +45,7 @@ from PIL import Image, ImageDraw, ImageOps
 CONFIG_FILENAME = ".qa_agent_config.json"
 REVIEW_FILENAME = "qa_agent_review.json"
 
-ALLOWED_PROVIDERS = {"gemini", "ollama", "openai_compat"}
+ALLOWED_PROVIDERS = {"gemini", "ollama"}
 ALLOWED_STATUSES = {"PASS", "AUTO_FIX", "MANUAL_REVIEW"}
 AUTO_FIX_ACTIONS = {
     "run_delight",
@@ -170,14 +170,11 @@ def default_rubric_weights() -> dict[str, int]:
 
 @dataclass
 class QAAgentConfig:
-    provider: str = "gemini"  # gemini | ollama | openai_compat
+    provider: str = "gemini"  # gemini | ollama
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash"
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5vl:7b"
-    openai_base_url: str = "https://api.openai.com/v1"
-    openai_api_key: str = ""
-    openai_model: str = "gpt-4.1-mini"
     auto_fix: bool = False
     max_fix_rounds: int = 2
     pass_score_threshold: float = 8.2
@@ -190,9 +187,6 @@ class QAAgentConfig:
 
     def effective_gemini_key(self) -> str:
         return (self.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
-
-    def effective_openai_key(self) -> str:
-        return (self.openai_api_key or os.environ.get("OPENAI_API_KEY", "")).strip()
 
     @staticmethod
     def _mask_key(k: str) -> str:
@@ -218,7 +212,6 @@ class QAAgentConfig:
 
     def to_public_dict(self) -> dict[str, Any]:
         g_key = self.effective_gemini_key()
-        o_key = self.effective_openai_key()
         return {
             "provider": self.provider,
             "gemini_model": self.gemini_model,
@@ -227,10 +220,6 @@ class QAAgentConfig:
             "gemini_key_from_env": bool(not self.gemini_api_key.strip() and os.environ.get("GEMINI_API_KEY")),
             "ollama_url": self.ollama_url,
             "ollama_model": self.ollama_model,
-            "openai_base_url": self.openai_base_url,
-            "openai_model": self.openai_model,
-            "has_openai_key": bool(o_key),
-            "openai_key_hint": self._mask_key(o_key),
             "auto_fix": self.auto_fix,
             "max_fix_rounds": self.max_fix_rounds,
             "pass_score_threshold": self.pass_score_threshold,
@@ -276,20 +265,11 @@ def save_qa_config(harness_root: Path, updates: dict[str, Any]) -> QAAgentConfig
         cfg.ollama_url = str(updates["ollama_url"]).strip().rstrip("/")
     if "ollama_model" in updates and str(updates["ollama_model"]).strip():
         cfg.ollama_model = str(updates["ollama_model"]).strip()
-    if "openai_base_url" in updates and str(updates["openai_base_url"]).strip():
-        cfg.openai_base_url = str(updates["openai_base_url"]).strip().rstrip("/")
-    if "openai_model" in updates and str(updates["openai_model"]).strip():
-        cfg.openai_model = str(updates["openai_model"]).strip()
 
     if updates.get("clear_gemini_key"):
         cfg.gemini_api_key = ""
     elif isinstance(updates.get("gemini_api_key"), str) and updates["gemini_api_key"].strip():
         cfg.gemini_api_key = updates["gemini_api_key"].strip()
-
-    if updates.get("clear_openai_key"):
-        cfg.openai_api_key = ""
-    elif isinstance(updates.get("openai_api_key"), str) and updates["openai_api_key"].strip():
-        cfg.openai_api_key = updates["openai_api_key"].strip()
 
     if "auto_fix" in updates:
         cfg.auto_fix = bool(updates["auto_fix"])
@@ -442,20 +422,7 @@ def test_provider_connection(cfg: QAAgentConfig) -> dict[str, Any]:
             "recommended_model": vision_models[0] if vision_models else (all_models[0] if all_models else "qwen2.5vl:7b"),
         }
 
-    base = cfg.openai_base_url.rstrip("/")
-    headers = {}
-    key = cfg.effective_openai_key()
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
-    data = _http_json(f"{base}/models", method="GET", headers=headers, timeout=15)
-    models = [str(m.get("id", "")) for m in data.get("data", []) if m.get("id")]
-    return {
-        "ok": True,
-        "provider": "openai_compat",
-        "message": f"Kết nối thành công tới {base} ({len(models)} model khả dụng).",
-        "models": models[:30],
-        "recommended_model": cfg.openai_model,
-    }
+    return {"ok": False, "provider": cfg.provider, "message": f"Provider không hỗ trợ: {cfg.provider}", "models": []}
 
 
 test_provider_connection.__test__ = False  # Prevent pytest from collecting this helper
@@ -1171,7 +1138,7 @@ def call_vision_reviewer(
     image_paths: list[Path],
     image_labels: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Call Gemini, Ollama, or OpenAI-compatible Vision API and return strict normalized verdict + usage."""
+    """Call Gemini or Ollama Vision API and return strict normalized verdict + usage."""
     t0 = time.perf_counter()
     labels = image_labels or [p.name for p in image_paths]
     has_clay = any("clay" in lb.lower() or "clay" in p.name.lower() for lb, p in zip(labels, image_paths))
@@ -1276,36 +1243,6 @@ def call_vision_reviewer(
             "local_free": True,
         }
 
-    elif cfg.provider == "openai_compat":
-        model_used = cfg.openai_model
-        url = f"{cfg.openai_base_url.rstrip('/')}/chat/completions"
-        headers = {}
-        key = cfg.effective_openai_key()
-        if key:
-            headers["Authorization"] = f"Bearer {key}"
-        content_items: list[dict[str, Any]] = [{"type": "text", "text": user_prompt}]
-        for mime, b64 in encoded_images:
-            content_items.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
-        payload = {
-            "model": model_used,
-            "temperature": 0.1,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": content_items},
-            ],
-        }
-        resp = _http_json(url, method="POST", payload=payload, headers=headers, timeout=cfg.timeout_sec)
-        choices = resp.get("choices", [])
-        if not choices:
-            raise RuntimeError(f"OpenAI-compatible API returned no choices: {json.dumps(resp)[:400]}")
-        raw_text = str(choices[0].get("message", {}).get("content", "")).strip()
-        if isinstance(resp.get("usage"), dict):
-            usage = {
-                "prompt_tokens": resp["usage"].get("prompt_tokens"),
-                "output_tokens": resp["usage"].get("completion_tokens"),
-                "total_tokens": resp["usage"].get("total_tokens"),
-            }
     else:
         raise ValueError(f"Unsupported provider: {cfg.provider}")
 
@@ -1428,7 +1365,7 @@ def review_artifact_folder(
 
     final_verdict: dict[str, Any] = {}
     for round_idx in range(1, max_rounds + 1):
-        mod_name = cfg.gemini_model if cfg.provider == "gemini" else cfg.ollama_model if cfg.provider == "ollama" else cfg.openai_model
+        mod_name = cfg.gemini_model if cfg.provider == "gemini" else cfg.ollama_model
         log(
             f"[Auto-QA] Vòng {round_idx}/{max_rounds} | {output_dir.name} | "
             f"Provider={cfg.provider} ({mod_name}) | {len(evidence_paths)} ảnh bằng chứng..."

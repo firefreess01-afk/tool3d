@@ -208,50 +208,27 @@ def _try_llm_parse_prompt(
 ) -> dict[str, Any] | None:
     load_dotenv()
     qa_cfg = config.get("qa", {})
-    provider = str(qa_cfg.get("vlm_provider", "gemini")).lower()
     sys_msg = (
         "Parse this 3D museum artifact post-processing feedback into JSON with keys: "
         "action ('smooth_crease' | 'remove_pin' | 'inpaint_texture_only'), "
         "radius_mm (number or null), inpaint_texture (boolean). Return ONLY valid JSON."
     )
     try:
-        if provider == "gemini":
-            key = os.getenv("GEMINI_API_KEY", "").strip()
-            if not key or key.startswith("your_"):
-                return None
-            model = str(qa_cfg.get("gemini_model", "gemini-2.5-flash"))
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
-            resp = requests.post(
-                url,
-                json={
-                    "contents": [{"parts": [{"text": f"{sys_msg}\nPrompt: {prompt}"}]}],
-                    "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
-                },
-                timeout=20,
-            )
-            resp.raise_for_status()
-            return json.loads(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
-        if provider == "openai":
-            key = os.getenv("OPENAI_API_KEY", "").strip()
-            if not key or key.startswith("your_"):
-                return None
-            model = str(qa_cfg.get("openai_model", "gpt-4o"))
-            resp = requests.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                json={
-                    "model": model,
-                    "temperature": 0.0,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": sys_msg},
-                        {"role": "user", "content": prompt},
-                    ],
-                },
-                timeout=20,
-            )
-            resp.raise_for_status()
-            return json.loads(resp.json()["choices"][0]["message"]["content"])
+        key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not key or key.startswith("your_"):
+            return None
+        model = str(qa_cfg.get("gemini_model", "gemini-2.5-flash"))
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+        resp = requests.post(
+            url,
+            json={
+                "contents": [{"parts": [{"text": f"{sys_msg}\nPrompt: {prompt}"}]}],
+                "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
+            },
+            timeout=20,
+        )
+        resp.raise_for_status()
+        return json.loads(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
     except Exception as exc:
         if logger:
             logger.warning("LLM feedback parser fallback to deterministic rules: %s", exc)

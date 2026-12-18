@@ -162,7 +162,7 @@
     border-radius: 8px; padding: 9px 11px; font-size: 13px; width: 100%; outline: none;
   }
   .badge.warn { background: var(--warn); color: #1c1202; }
-  .qa-provider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+  .qa-provider-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
   @media (max-width: 780px) { .qa-provider-grid { grid-template-columns: 1fr; } }
   .qa-prov-btn {
     text-align: left; padding: 12px; border-radius: 10px; background: var(--panel2);
@@ -642,10 +642,6 @@
               <strong>Ollama</strong>
               <span>Chạy trên máy, 0đ</span>
             </button>
-            <button type="button" class="qa-prov-btn" id="provBtn-openai_compat" onclick="selectQaProvider('openai_compat')">
-              <strong>OpenAI / LM Studio</strong>
-              <span>API tương thích OpenAI</span>
-            </button>
           </div>
 
           <div id="qaFields-gemini">
@@ -684,23 +680,6 @@
                   <option value="llama3.2-vision:11b"></option>
                   <option value="minicpm-v:8b"></option>
                 </datalist>
-              </div>
-            </div>
-          </div>
-
-          <div id="qaFields-openai_compat" style="display:none;">
-            <div class="row">
-              <div class="field">
-                <label>Base URL</label>
-                <input type="text" id="qaOpenaiUrl" value="https://api.openai.com/v1" />
-              </div>
-              <div class="field">
-                <label>Model</label>
-                <input type="text" id="qaOpenaiModel" value="gpt-4.1-mini" />
-              </div>
-              <div class="field">
-                <label>API key <span id="qaOpenaiHint" style="color:var(--ok); font-weight:500;"></span></label>
-                <input type="password" id="qaOpenaiKey" placeholder="Trống với LM Studio" />
               </div>
             </div>
           </div>
@@ -1593,7 +1572,7 @@ let qaRubricPresets = {};
 
 function selectQaProvider(prov) {
   currentQaProvider = prov;
-  ['gemini', 'ollama', 'openai_compat'].forEach(p => {
+  ['gemini', 'ollama'].forEach(p => {
     const b = document.getElementById('provBtn-' + p);
     const f = document.getElementById('qaFields-' + p);
     if (b) b.classList.toggle('active', p === prov);
@@ -1648,9 +1627,6 @@ function collectQaFormPayload() {
     gemini_model: document.getElementById('qaGeminiModel').value,
     ollama_url: document.getElementById('qaOllamaUrl').value.trim(),
     ollama_model: document.getElementById('qaOllamaModel').value.trim(),
-    openai_base_url: document.getElementById('qaOpenaiUrl').value.trim(),
-    openai_api_key: document.getElementById('qaOpenaiKey').value.trim(),
-    openai_model: document.getElementById('qaOpenaiModel').value.trim(),
     auto_fix: document.getElementById('qaAutoFix').checked,
     max_fix_rounds: Number(document.getElementById('qaMaxRounds').value || 1),
     pass_score_threshold: Number(document.getElementById('qaPassThreshold').value || 8.2),
@@ -1679,9 +1655,6 @@ async function loadQaConfig() {
       : '(Chưa có key)';
     document.getElementById('qaOllamaUrl').value = c.ollama_url || 'http://127.0.0.1:11434';
     document.getElementById('qaOllamaModel').value = c.ollama_model || 'qwen2.5vl:7b';
-    document.getElementById('qaOpenaiUrl').value = c.openai_base_url || 'https://api.openai.com/v1';
-    document.getElementById('qaOpenaiModel').value = c.openai_model || 'gpt-4.1-mini';
-    document.getElementById('qaOpenaiHint').textContent = c.has_openai_key ? `(Đã lưu: ${c.openai_key_hint})` : '';
     document.getElementById('qaAutoFix').checked = !!c.auto_fix;
     document.getElementById('qaMaxRounds').value = String(c.max_fix_rounds ?? 1);
     document.getElementById('qaPassThreshold').value = String(c.pass_score_threshold ?? 8.2);
@@ -1701,7 +1674,6 @@ async function saveQaConfigUI() {
       body: JSON.stringify(collectQaFormPayload())
     });
     document.getElementById('qaGeminiKey').value = '';
-    document.getElementById('qaOpenaiKey').value = '';
     st.style.color = 'var(--ok)';
     st.textContent = `Đã lưu cấu hình Auto-QA (${saved.provider}).`;
     loadQaConfig();
@@ -1757,7 +1729,6 @@ async function runQaReview(mode) {
       body: JSON.stringify(payload)
     });
     document.getElementById('qaGeminiKey').value = '';
-    document.getElementById('qaOpenaiKey').value = '';
   } catch (e) { alert(e.message); }
 }
 

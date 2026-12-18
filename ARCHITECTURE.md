@@ -11,7 +11,7 @@ Chi tiết lệnh chạy: `README.md`. Lịch sử cũ: `HANDOFF.md` (dài, ch�
                                               [4] UV + texture        metashape_scripts/ms_project_texture.py
                                               [5] Xác minh + xuất     core/obj_transform.py, real_qa.py
                                               [6] Polish / web GLB    blender_scripts/*, core/blender_polish.py
-                                              ── QA: Vision QA (Gemini | Ollama | OpenAI-compat) core/auto_qa_agent.py
+                                              ── QA: Auto-QA (Gemini | Ollama) core/auto_qa_agent.py; Supervisor core/claude_supervisor.py
 ```
 - Harness gọi tool mask qua `core/auto_mask.py` → `tools/auto_mask_runner.py` (subprocess, không import).
 - Điều phối: `core/orchestrator.py` (chuẩn), `core/multiface_orchestrator.py` (nhiều mặt),
@@ -39,10 +39,15 @@ Chi tiết lệnh chạy: `README.md`. Lịch sử cũ: `HANDOFF.md` (dài, ch�
 ## Điểm cần dọn (chưa làm)
 - Hai engine dựng ảnh (Metashape, RealityScan — `core/realityscan.py`) chưa chung một interface.
   RealityScan đang **đóng băng** (tập trung Metashape); khi phát triển lại thì làm interface chung trước.
-- `realityscan.py` chứa ~280 dòng dùng chung với Metashape (xuất GLB, lọc tie point, trọng số tư thế).
-- TEASER++ (`registration.py`) là nhánh chết: thư viện không được cài ở đâu.
-- 3 hệ QA bằng AI chồng nhau: `vlm_qa.py` (đang tắt), `auto_qa_agent.py` (đang dùng, Gemini),
+- 2 hệ QA bằng AI (đã bỏ `vlm_qa.py` + OpenAI ngày 2026-12-18): `auto_qa_agent.py` (đang dùng, Gemini),
   `claude_supervisor.py` + `gemini_supervisor.py`. Mỗi cái tự gọi Gemini theo cách riêng.
 - 6 module `core/texture_*` là công cụ chạy tay (README mục 9), nằm lẫn với code pipeline.
-- Nhiều provider AI (Vision QA + supervisor Claude/Gemini) phân nhánh rải rác.
 - File quá lớn: `app_ui.py`, `core/multiface_orchestrator.py`, `core/ortho_stitch_matcher.py`.
+
+## Đã dọn (2026-12-18)
+- Xóa nhánh chết TEASER++ trong `registration.py`.
+- 3 hàm dùng chung (xuất GLB web, lọc tie point, trọng số tư thế) chuyển từ `realityscan.py`
+  sang `core/engine_shared.py` — luồng Metashape không còn phụ thuộc file RealityScan.
+- `photogrammetry.engine = metashape`.
+- Bỏ `core/vlm_qa.py` (QA AI trong pipeline, đang tắt) và mọi nhánh OpenAI.
+  `--use-vlm` / `--no-vlm` vẫn được nhận nhưng không làm gì (giữ cho batch và lệnh cũ).

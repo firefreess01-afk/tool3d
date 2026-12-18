@@ -93,14 +93,10 @@ registration:
 qa:
   enable_real_photo_qa: true   # Quantitative re-render check against real cameras (IoU, pixel shift, color error)
   real_qa_views: 10
-  enable_vlm: false            # Optional AI Vision LLM QA (enable via --use-vlm)
-  enable_texture_qa: false     # Optional 6-view textured grid + VLM check
+  enable_texture_qa: false     # Optional 6-view textured check grid (anh, khong goi AI). Cham bang AI: tab Auto-QA
   render_width: 640
   render_height: 480
-  vlm_provider: "gemini"       # gemini | openai
-  gemini_model: "gemini-2.5-flash"
-  openai_model: "gpt-4o"
-  vlm_timeout_seconds: 60
+  gemini_model: "gemini-2.5-flash"   # fix_feedback.py: phan tich lenh sua bang Gemini (GEMINI_API_KEY)
 
 restore:
   max_bbox_error_mm: 0.01

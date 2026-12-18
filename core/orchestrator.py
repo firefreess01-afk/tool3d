@@ -52,7 +52,6 @@ from core.renderer import (
 from core.state import PipelineState, setup_logger, utc_now_iso
 from core.stl_inspector import inspect_stl
 from core.system_info import find_metashape_info, resolve_photogrammetry_engine
-from core.vlm_qa import evaluate_registration_qa, evaluate_texture_qa
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MS_SCRIPTS_DIR = PROJECT_ROOT / "metashape_scripts"
@@ -162,7 +161,6 @@ def run_pipeline(
     masks_dir: Path | None = None,
     out_name: str | None = None,
     resume: bool = False,
-    use_vlm: bool | None = None,
     texture_qa: bool | None = None,
     use_rough_mesh: bool | None = None,
     hitl_tool: str | None = None,
@@ -211,7 +209,6 @@ def run_pipeline(
         if use_rough_mesh is not None
         else bool(ms_cfg.get("use_tie_points_mode", True))
     )
-    vlm_enabled = bool(qa_cfg.get("enable_vlm", False)) if use_vlm is None else bool(use_vlm)
     tex_qa_enabled = (
         bool(qa_cfg.get("enable_texture_qa", False)) if texture_qa is None else bool(texture_qa)
     )
@@ -221,11 +218,10 @@ def run_pipeline(
 
     logger.info("======================================================================")
     logger.info(
-        "stl-tex-harness started | engine=%s | mode=%s | resume=%s | vlm=%s",
+        "stl-tex-harness started | engine=%s | mode=%s | resume=%s",
         engine.upper(),
         "TIE_POINTS_DIRECT" if tie_points_mode else "ROUGH_MESH",
         resume,
-        vlm_enabled,
     )
     logger.info("STL:    %s", stl_path)
     logger.info("Photos: %s", photos_dir)
@@ -452,16 +448,6 @@ def run_pipeline(
                     if sil_iou is not None and sil_iou < 0.85:
                         numeric_ok = False
 
-                    vlm_decision = None
-                    if vlm_enabled and qa_overlay_png.exists():
-                        vlm_decision = evaluate_registration_qa(
-                            grid_png_path=qa_overlay_png,
-                            fitness=reg_metrics["fitness"],
-                            rmse_ratio=reg_metrics["rmse_ratio"],
-                            config=config,
-                            logger=logger,
-                        )
-
                     attempts_history.append(
                         {
                             "attempt": attempt,
@@ -470,29 +456,14 @@ def run_pipeline(
                             "rmse_ratio": reg_metrics["rmse_ratio"],
                             "silhouette_median_iou": sil_iou,
                             "numeric_ok": numeric_ok,
-                            "vlm": vlm_decision.model_dump() if vlm_decision else None,
                         }
                     )
 
-                    if vlm_decision is not None:
-                        if vlm_decision.decision == "PASS" and numeric_ok:
-                            accepted = True
-                            break
-                        if vlm_decision.decision == "HITL":
-                            needs_hitl = True
-                            break
-                        suggested = vlm_decision.suggested_strategy
-                        if suggested in default_strategies and suggested not in used_strategies:
-                            next_strategy = suggested
-                        else:
-                            remaining = [s for s in default_strategies if s not in used_strategies]
-                            next_strategy = remaining[0] if remaining else "pca_orientations"
-                    else:
-                        if numeric_ok:
-                            accepted = True
-                            break
-                        remaining = [s for s in default_strategies if s not in used_strategies]
-                        next_strategy = remaining[0] if remaining else "pca_orientations"
+                    if numeric_ok:
+                        accepted = True
+                        break
+                    remaining = [s for s in default_strategies if s not in used_strategies]
+                    next_strategy = remaining[0] if remaining else "pca_orientations"
 
                 if not accepted:
                     needs_hitl = True
@@ -703,10 +674,6 @@ def run_pipeline(
                         logger=logger,
                     )
                     tex_metrics["qa_texture_check_path"] = str(qa_tex_png)
-                    if vlm_enabled:
-                        tex_vlm = evaluate_texture_qa(qa_tex_png, config=config, logger=logger)
-                        if tex_vlm:
-                            tex_metrics["vlm_texture_qa"] = tex_vlm.model_dump()
                 except Exception as exc:
                     logger.warning("Optional 6-view textured QA check failed: %s", exc)
 

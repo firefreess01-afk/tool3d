@@ -21,7 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="stl-tex-harness",
         description=(
             "High-precision photogrammetry texture projection onto a standard mm-scale STL "
-            "using Agisoft Metashape Pro + CloudCompare/ICP + Silhouette Anti-Flip + Real/VLM QA. "
+            "using Agisoft Metashape Pro + CloudCompare/ICP + Silhouette Anti-Flip + Real-photo QA. "
             "Supports single-pose rigid AND 2-sided / multi-pose rigid, thin, and soft deformable artifacts."
         ),
     )
@@ -101,22 +101,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Fallback mode: build Metashape Depth Maps + rough_mesh.obj instead of direct Tie-Points mode",
     )
 
+    # --use-vlm / --no-vlm: removed pipeline VLM QA (2026-12-18). Still accepted (ignored) so old
+    # command lines and batch_manager keep working. AI QA now lives in the Auto-QA tab.
     vlm_group = parser.add_mutually_exclusive_group()
-    vlm_group.add_argument(
-        "--use-vlm",
-        action="store_true",
-        help="Enable optional Vision LLM QA (requires GEMINI_API_KEY or OPENAI_API_KEY in .env)",
-    )
-    vlm_group.add_argument(
-        "--no-vlm",
-        action="store_true",
-        help="Disable Vision LLM QA and rely on numeric fitness/RMSE + Silhouette/Real QA + HITL",
-    )
+    vlm_group.add_argument("--use-vlm", action="store_true", help=argparse.SUPPRESS)
+    vlm_group.add_argument("--no-vlm", action="store_true", help=argparse.SUPPRESS)
 
     parser.add_argument(
         "--texture-qa",
         action="store_true",
-        help="Render 6-view textured check grid after Stage 4 (and run VLM if --use-vlm)",
+        help="Render 6-view textured check grid after Stage 4",
     )
     parser.add_argument(
         "--hitl-tool",
@@ -189,11 +183,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.no_auto_mask:
         config.setdefault("auto_mask", {})["enabled"] = False
 
-    use_vlm: bool | None = None
     if args.use_vlm:
-        use_vlm = True
-    elif args.no_vlm:
-        use_vlm = False
+        print("[!] --use-vlm da bo (2026-12-18): dung tab Auto-QA trong Control Panel de cham bang AI.")
 
     try:
         effective_work_dir = args.work_dir if args.work_dir is not None else (args.out / "work")
@@ -270,8 +261,7 @@ def main(argv: list[str] | None = None) -> int:
                 masks_dir=args.masks,
                 out_name=args.out_name,
                 resume=args.resume,
-                use_vlm=use_vlm,
-                texture_qa=True if args.texture_qa else None,
+                                texture_qa=True if args.texture_qa else None,
                 use_rough_mesh=True if args.use_rough_mesh else None,
                 hitl_tool=args.hitl_tool,
                 force_hitl=args.force_hitl,
@@ -311,8 +301,7 @@ def main(argv: list[str] | None = None) -> int:
                         masks_dir=single_m,
                         out_name=args.out_name,
                         resume=args.resume,
-                        use_vlm=use_vlm,
-                        texture_qa=True if args.texture_qa else None,
+                                                texture_qa=True if args.texture_qa else None,
                         use_rough_mesh=True if args.use_rough_mesh else None,
                         hitl_tool=args.hitl_tool,
                         force_hitl=args.force_hitl,

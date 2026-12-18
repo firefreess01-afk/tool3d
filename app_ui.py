@@ -1589,7 +1589,7 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
 
 def _build_ephemeral_qa_config(overrides: dict[str, Any]) -> QAAgentConfig:
     cfg = load_qa_config(HARNESS_ROOT)
-    if overrides.get("provider") in ("gemini", "ollama", "openai_compat"):
+    if overrides.get("provider") in ("gemini", "ollama"):
         cfg.provider = str(overrides["provider"])
     if isinstance(overrides.get("gemini_api_key"), str) and overrides["gemini_api_key"].strip():
         cfg.gemini_api_key = overrides["gemini_api_key"].strip()
@@ -1599,12 +1599,6 @@ def _build_ephemeral_qa_config(overrides: dict[str, Any]) -> QAAgentConfig:
         cfg.ollama_url = overrides["ollama_url"].strip().rstrip("/")
     if isinstance(overrides.get("ollama_model"), str) and overrides["ollama_model"].strip():
         cfg.ollama_model = overrides["ollama_model"].strip()
-    if isinstance(overrides.get("openai_base_url"), str) and overrides["openai_base_url"].strip():
-        cfg.openai_base_url = overrides["openai_base_url"].strip().rstrip("/")
-    if isinstance(overrides.get("openai_api_key"), str) and overrides["openai_api_key"].strip():
-        cfg.openai_api_key = overrides["openai_api_key"].strip()
-    if isinstance(overrides.get("openai_model"), str) and overrides["openai_model"].strip():
-        cfg.openai_model = overrides["openai_model"].strip()
     if "auto_fix" in overrides:
         cfg.auto_fix = bool(overrides["auto_fix"])
     if "max_fix_rounds" in overrides:

@@ -248,10 +248,8 @@ def c_vlm():
         except Exception:
             qa = {}
     provider = str(qa.get("provider", ""))
-    if provider in ("gemini", "openai_compat"):
-        key_field = "gemini_api_key" if provider == "gemini" else "openai_api_key"
-        if str(qa.get(key_field) or "").strip():
-            return PASS, f"{provider} ({qa.get(provider.split('_')[0] + '_model', '')}), key trong .qa_agent_config.json"
+    if provider == "gemini" and str(qa.get("gemini_api_key") or "").strip():
+        return PASS, f"gemini ({qa.get('gemini_model', '')}), key trong .qa_agent_config.json"
     if provider == "ollama":
         from core.system_info import detect_ollama
         o = detect_ollama()
@@ -261,7 +259,7 @@ def c_vlm():
             return WARN, "Ollama chua chay -> mo app Ollama hoac `ollama serve`"
         return PASS, "Ollama dang chay"
     env = (ROOT / ".env").read_text(encoding="utf-8") if (ROOT / ".env").is_file() else ""
-    keys = [k for k in ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY")
+    keys = [k for k in ("GEMINI_API_KEY", "ANTHROPIC_API_KEY")
             if k + "=" in env and "your_" not in env.split(k + "=", 1)[1].split("\n", 1)[0]]
     if keys:
         return PASS, f"{provider or 'cloud'}: co {', '.join(keys)} trong .env"

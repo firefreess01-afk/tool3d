@@ -39,7 +39,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Cấu hình nằm tại [config.yaml](config.yaml) (đường dẫn `metashape.executable`, `cloudcompare.executable`, kích thước texture, `web_glb_optimize`, ngưỡng QA). Nếu muốn bật AI Vision QA (`--use-vlm`), copy `.env.example` thành `.env` và điền `GEMINI_API_KEY` hoặc `OPENAI_API_KEY`.
+Cấu hình nằm tại [config.yaml](config.yaml) (đường dẫn `metashape.executable`, `cloudcompare.executable`, kích thước texture, `web_glb_optimize`, ngưỡng QA). Chấm chất lượng bằng AI: tab Auto-QA (key Gemini nhập trong Control Panel). `fix_feedback.py --use-llm` và Supervisor dùng `GEMINI_API_KEY` trong `.env` (copy từ `.env.example`).
 
 ---
 
@@ -64,16 +64,17 @@ Cấu hình nằm tại [config.yaml](config.yaml) (đường dẫn `metashape.e
   --resume
 ```
 
-### 3. Bật AI Vision QA (VLM) + Kiểm tra ảnh 6 góc model có màu
+### 3. Kiểm tra ảnh 6 góc model có màu
 ```powershell
 .\.venv\Scripts\python.exe main.py `
   --stl "D:\data\scan_goc.stl" `
   --photos "D:\data\photos" `
   --masks "D:\data\masks" `
   --out "D:\data\output_model" `
-  --use-vlm `
   --texture-qa
 ```
+Chấm chất lượng bằng AI (Gemini hoặc Ollama): tab **Auto-QA** trong Control Panel.
+(`--use-vlm` đã bỏ ngày 2026-12-18; cờ vẫn được nhận nhưng không làm gì.)
 
 ### 4. Chấm điểm tay bằng CloudCompare GUI (khi vật thể cực đối xứng)
 ```powershell
