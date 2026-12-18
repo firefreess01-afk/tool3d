@@ -10,11 +10,10 @@ import trimesh
 from PIL import Image
 
 from app_ui import _write_override_config
+from core.engine_shared import compute_pose_visibility_weights_for_rigid, filter_tie_points_by_masks
 from core.obj_transform import restore_obj_coordinates
 from core.realityscan import (
     build_cameras_json_from_xmps,
-    compute_pose_visibility_weights_for_rigid,
-    filter_tie_points_by_masks,
     parse_rs_xmp_camera,
     stl_to_exact_obj,
     transform_obj_vertices_preserve_uv,
@@ -404,7 +403,6 @@ def test_strip_rough_mesh_closure_cap_removes_giant_bottom_cap(tmp_path: Path) -
 def test_visibility_weights_match_raw_obj_vertex_count_with_uv_seams(tmp_path: Path) -> None:
     """Ensure UV seam splitting NEVER scrambles visibility weight vertex indexing."""
     import trimesh
-    from core.realityscan import compute_pose_visibility_weights_for_rigid
     from core.uv_blender import parse_obj_uv_geometry
     from tests.test_multiface_modes import _write_box_with_front_back_uv
 

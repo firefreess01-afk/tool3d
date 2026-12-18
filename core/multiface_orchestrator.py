@@ -44,10 +44,12 @@ from core.obj_view_export import (
     thin_upright_wanted,
 )
 from core.orchestrator import MS_SCRIPTS_DIR, _run_metashape_script
-from core.realityscan import (
+from core.engine_shared import (
     compute_pose_visibility_weights_for_rigid,
     export_web_pbr_glb_universal,
     filter_tie_points_by_masks,
+)
+from core.realityscan import (  # RealityScan engine (frozen, see DECISIONS.md)
     rs_align_and_rough,
     rs_build_master_uv,
     rs_project_shared_uv,

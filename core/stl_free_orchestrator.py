@@ -30,8 +30,8 @@ from core.obj_view_export import (
     thin_upright_wanted,
 )
 from core.orchestrator import MS_SCRIPTS_DIR, _run_metashape_script
-from core.realityscan import (
-    export_web_pbr_glb_universal,
+from core.engine_shared import export_web_pbr_glb_universal
+from core.realityscan import (  # RealityScan engine (frozen, see DECISIONS.md)
     rs_align_and_rough,
     rs_build_master_uv,
     rs_project_shared_uv,

@@ -433,7 +433,7 @@ def run_photo_only_rigid_pipeline(
     web_glb_info = None
     view_obj_info = None
     if bool(ms_cfg.get("export_glb", True)):
-        from core.realityscan import export_web_pbr_glb_universal
+        from core.engine_shared import export_web_pbr_glb_universal
         from core.system_info import find_blender_info
 
         web_tex = int(ms_cfg.get("web_glb_texture_size", 4096))

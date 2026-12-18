@@ -39,7 +39,7 @@ from core.obj_view_export import (
     thin_upright_opts,
     thin_upright_wanted,
 )
-from core.realityscan import export_web_pbr_glb_universal
+from core.engine_shared import export_web_pbr_glb_universal
 from core.state import load_config
 from core.system_info import find_blender_info
 

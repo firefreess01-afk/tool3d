@@ -1634,7 +1634,7 @@ def _refresh_web_glb_and_view_obj(obj_p: Path, jm: JobManager) -> None:
     code = (
         f"from pathlib import Path; "
         f"from core.state import load_config; "
-        f"from core.realityscan import export_web_pbr_glb_universal; "
+        f"from core.engine_shared import export_web_pbr_glb_universal; "
         f"from core.obj_view_export import patch_glb_double_sided, export_viewer_obj_from_glb; "
         f"cfg = load_config(Path({cfg_arg!r})); ms = cfg.get('metashape', {{}}); "
         f"export_web_pbr_glb_universal(Path({str(obj_p)!r}), Path({str(glb_p)!r}), cfg, "
