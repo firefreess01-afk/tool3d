@@ -1,0 +1,12 @@
+customtkinter>=5.2.2
+Pillow>=10.0.0
+rembg>=2.0.57
+onnxruntime>=1.16.0
+# Nếu máy có GPU NVIDIA (CUDA) — Tốc độ tăng 5-15x, thay onnxruntime bằng:
+# onnxruntime-gpu>=1.16.0
+# Nếu máy dùng GPU AMD / Intel trên Windows (DirectML):
+# onnxruntime-directml>=1.16.0
+opencv-python>=4.8.0  # Tăng tốc Full-Res Guided Filter & Morphology 15-30x bằng SIMD
+psutil>=5.9.0
+rawpy>=0.18.0         # Đọc file RAW từ máy ảnh (ARW, CR2, NEF, DNG, ...)
+numpy>=1.24.0

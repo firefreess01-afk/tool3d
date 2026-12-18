@@ -173,11 +173,13 @@ blender:
 
 # Tự tạo mask cho tư thế KHÔNG có thư mục mask (core/auto_mask.py) bằng tool
 # "Batch AI Background Remover v4.0" (rembg + BiRefNet, GPU). Tool chạy bằng .venv riêng của nó
-# (chạy run.bat của tool 1 lần để tạo). Mask người dùng đã chọn không bao giờ bị ghi đè.
+# (SETUP_MAY_MOI.bat bước 2 tạo .venv đó). Mask người dùng đã chọn không bao giờ bị ghi đè.
+# Tool đi kèm project ở tools\Batch_AI_Background_Remover_v4.0. Muốn dùng bản khác trên 1 máy:
+# ghi auto_mask.tool_dir trong config.local.yaml (không ghi đường dẫn tuyệt đối vào file này).
 #   Tạo mask riêng cho 1 thư mục: python -m core.auto_mask <thư mục ảnh>
 auto_mask:
   enabled: true                # main.py --auto-mask / --no-auto-mask
-  tool_dir: "C:\\Users\\ezycloudx-admin\\Downloads\\tool mask\\Batch_AI_Background_Remover_v4.0"
+  tool_dir: ""                 # trống = tools\Batch_AI_Background_Remover_v4.0 (đi kèm project)
   python: ""                   # trống = <tool_dir>\.venv\Scripts\python.exe
   model: "birefnet-general"    # birefnet-general | birefnet-hrsod | birefnet-general-lite | isnet-general-use | u2net ...
   erode_px: 1                  # co mask trong tool (harness còn erode riêng: metashape.mask_erode_px)

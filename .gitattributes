@@ -1,0 +1,12 @@
+# Giu xuong dong nhat quan tren moi may, bat ke cau hinh git tung may
+* text=auto
+# cmd.exe / PowerShell 5.1 can CRLF (LF lam hong goto/label trong .bat)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+# File nhi phan
+*.png binary
+*.jpg binary
+*.onnx binary
+*.stl binary
+*.glb binary

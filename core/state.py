@@ -17,9 +17,37 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+HARNESS_ROOT = Path(__file__).resolve().parent.parent
+LOCAL_CONFIG_NAME = "config.local.yaml"  # per-machine overrides, gitignored
+
+
+def _deep_merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
 def load_config(config_path: Path) -> dict[str, Any]:
-    with Path(config_path).open("r", encoding="utf-8") as f:
+    """Load a config file. For the harness's own config.yaml, a sibling config.local.yaml
+    (this machine's paths/hardware settings, not synced between machines) is merged on top.
+    Run snapshots (ui_run_config.yaml etc.) and other files are loaded as they are."""
+    config_path = Path(config_path)
+    with config_path.open("r", encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
+    try:
+        is_main = config_path.resolve() == (HARNESS_ROOT / "config.yaml").resolve()
+    except OSError:
+        is_main = False
+    local = config_path.with_name(LOCAL_CONFIG_NAME)
+    if is_main and local.is_file():
+        with local.open("r", encoding="utf-8") as f:
+            over = yaml.safe_load(f) or {}
+        if isinstance(over, dict):
+            data = _deep_merge(data, over)
     return data
 
 

@@ -1,0 +1,85 @@
+========================================================================
+  HƯỚNG DẪN SỬ DỤNG — BATCH AI BACKGROUND REMOVER v4.0
+  (Tách nền & Tạo Mask chuẩn Agisoft Metashape — Tự động dùng GPU rời)
+========================================================================
+
+1. CÀI ĐẶT & KHỞI CHẠY (CHỈ CẦN 1 CÚ CLICK)
+------------------------------------------------------------------------
+Bước 1: Giải nén toàn bộ file .zip ra một thư mục (VD: D:\Batch_AI_Tool\).
+        (Lưu ý: KHÔNG chạy trực tiếp bên trong file .zip chưa giải nén.)
+
+Bước 2: Nhấp đúp vào file "run.bat".
+  - Lần chạy đầu tiên (cần có Internet, mất khoảng 1–3 phút):
+    + Tự kiểm tra / cài Python 3.12 nếu máy chưa có.
+    + Tự tạo môi trường cục bộ (.venv) và cài đủ thư viện.
+    + Tự dò card đồ họa rời trên máy để bật tăng tốc GPU:
+        * Card NVIDIA (RTX / GTX / Quadro): tự kích hoạt CUDA.
+        * Card AMD Radeon rời / Intel Arc rời: tự kích hoạt DirectML.
+        * Máy không có card rời: tự chạy đa nhân CPU ổn định.
+  - Từ lần thứ 2 trở đi: mở thẳng ứng dụng chỉ trong ~1 giây.
+
+(Lưu ý: Lần đầu chọn một Model AI mới như birefnet-general, tool sẽ tự tải
+file model về máy 1 lần duy nhất; các lần sau chạy hoàn toàn offline.)
+
+
+2. CÁCH CHẠY HÀNG LOẠT NHIỀU THƯ MỤC (MULTI-FOLDER)
+------------------------------------------------------------------------
+- Chọn chế độ: "Hàng loạt nhiều thư mục (Tự động)".
+- Bấm "Duyệt..." chọn thư mục gốc (chọn cấp cha như "input\" hay cấp ngày
+  như "input\12-11\" đều được).
+- Tool tự dò đúng thư mục chứa ảnh gốc ("jpg\", "JPG\", "images\", "raw\"...)
+  và tạo 2 thư mục kết quả tách riêng ngay ngang hàng, KẾ THỪA ĐẦY ĐỦ mọi
+  thư mục con bên trong (không tạo cấp trung gian "jpg\"):
+
+    2381D-1186/
+    ├── jpg/
+    │   ├── mat-duoi/  (*.JPG)
+    │   └── mat-tren/  (*.JPG)
+    ├── mask/                      <-- Mask Đen Trắng (*_mask.png)
+    │   ├── mat-duoi/  (*_mask.png)
+    │   └── mat-tren/  (*_mask.png)
+    └── tach_nen/                  <-- Ảnh PNG tách nền (*.png)
+        ├── mat-duoi/  (*.png)
+        └── mat-tren/  (*.png)
+
+- Chế độ "Một thư mục đơn (Input -> Output)" cũng áp dụng y hệt cấu trúc
+  chia riêng "tach_nen\" và "mask\", kế thừa đầy đủ thư mục con.
+
+
+3. CẤU HÌNH KHUYÊN DÙNG
+------------------------------------------------------------------------
+- Mô hình AI:
+    + "birefnet-general" hoặc "birefnet-hrsod": Viền nét nhất (khuyên dùng).
+    + "birefnet-general-lite" / "isnet-general-use": Chạy nhanh hơn ~2x.
+- Loại file đầu ra:
+    + Nếu chỉ cần dựng 3D trên Agisoft Metashape bằng ảnh JPG gốc + Mask:
+      chọn "Ảnh Đen Trắng" để tiết kiệm ổ cứng và chạy cực nhanh.
+    + Nếu cần cả ảnh tách nền lẫn mask: chọn "Xuất cả hai".
+- Mức nén PNG (100% Lossless — KHÔNG giảm chất lượng ở mọi mức 0–9):
+    + Mức 1: Ghi nhanh nhất.
+    + Mức 4–6: File nhẹ hơn ~15–25% mà chất lượng vẫn giữ nguyên 100%.
+- Giới hạn cạnh dài ảnh xuất ra: để TẮT để giữ 100% độ phân giải gốc.
+- Resume Mode ("Bỏ qua ảnh đã xử lý"): nên BẬT để nếu dừng giữa chừng,
+  bấm chạy lại sẽ chỉ xử lý tiếp các ảnh chưa xong.
+
+
+4. IMPORT MASK VÀO AGISOFT METASHAPE
+------------------------------------------------------------------------
+- Cả ảnh ngang lẫn ảnh chụp xoay dọc (EXIF Orientation) đều đã được tự động
+  đồng bộ 100% kích thước & tọa độ pixel gốc — không bị lỗi lệch độ phân giải.
+- Trong Agisoft Metashape:
+    File -> Import -> Import Masks...
+    + Method: From File
+    + Operation: Replacement
+    + Filename template: {filename}_mask.png
+    + Chọn thư mục "mask\" (hoặc thư mục con tương ứng như "mask\mat-tren\").
+
+
+5. XỬ LÝ NHANH KHI GẶP SỰ CỐ
+------------------------------------------------------------------------
+- Nếu muốn ép dò & cài lại GPU sau khi nâng cấp driver/card màn hình:
+  xóa file ẩn ".gpu_checked" trong thư mục tool rồi mở lại "run.bat".
+- Nếu gặp lỗi tải Python tự động (do máy không có winget):
+  tải Python 3.12 tại https://www.python.org/downloads/
+  (nhớ tick "Add python.exe to PATH" khi cài), sau đó chạy lại "run.bat".
+========================================================================

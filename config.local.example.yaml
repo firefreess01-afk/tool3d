@@ -1,0 +1,15 @@
+# Thiet lap RIENG CUA TUNG MAY - chep file nay thanh config.local.yaml roi sua.
+# config.local.yaml KHONG dua len git: moi may co ban rieng, ghi de len config.yaml (cung khoa).
+# Chi ghi nhung gi KHAC giua cac may (duong dan, phan cung). Thong so pipeline de trong config.yaml.
+#
+# Thuong KHONG can file nay: Metashape / Blender / CloudCompare tu do, tool mask nam trong tools\.
+
+# metashape:
+#   executable: "D:\\Apps\\Metashape Pro\\metashape.exe"
+# blender:
+#   executable: "D:\\Apps\\Blender 5.2\\blender.exe"
+# cloudcompare:
+#   executable: "D:\\Apps\\CloudCompare\\CloudCompare.exe"
+# auto_mask:
+#   tool_dir: "D:\\tools\\Batch_AI_Background_Remover_v4.0"
+#   use_gpu: false               # may khong co GPU roi

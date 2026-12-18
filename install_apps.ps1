@@ -2,15 +2,15 @@
 #   install_apps.bat         -> mo panel, tick app muon cai roi bam "Cai dat"
 #   SETUP_MAY_MOI.bat        -> tu dong cai TAT CA muc con thieu, khong can bam gi (-Auto)
 #
-# THU TU CAI (1 -> 8), chia theo luong:
-#   [A] CHUNG          1. Python 3.12
-#   [B] LUONG MASK     2. Tool tao mask (BiRefNet, .venv rieng + goi GPU)
-#   [C] LUONG RENDER   3. Thu vien harness (.venv)   4. Metashape Pro   5. CloudCompare   6. Blender
-#   [D] TUY CHON AI    7. Ollama   8. Model qwen2.5vl:7b          (thuoc luong Render, mac dinh KHONG cai)
+# THU TU CAI (1 -> 9), chia theo luong (so buoc tu dong = thu tu trong $Apps):
+#   [A] CHUNG          1. Git   2. Python 3.12
+#   [B] LUONG MASK     3. Tool tao mask (BiRefNet, .venv rieng + goi GPU)
+#   [C] LUONG RENDER   4. Thu vien harness (.venv)   5. Metashape Pro   6. CloudCompare   7. Blender
+#   [D] TUY CHON AI    8. Ollama   9. Model qwen2.5vl:7b          (thuoc luong Render, mac dinh KHONG cai)
 #
 # Tham so:
 #   -Auto                    khong hien panel, cai moi muc chua co
-#   -Flow all|mask|render    chi cai 1 luong (mac dinh all). Python [A] luon duoc cai.
+#   -Flow all|mask|render    chi cai 1 luong (mac dinh all). Nhom [A] luon duoc cai.
 #   -Skip blender,ollama_model   bo qua mot so muc (dung voi -Auto)
 #   -MetashapeKey XXXXX-...  kich hoat license Metashape Pro sau khi cai (tuy chon)
 #   -WithOllama              cai them nhom [D] (mac dinh KHONG cai)
@@ -123,28 +123,32 @@ $Groups = [ordered]@{
     'ai'     = '[D] TUY CHON - AI local cho Vision QA (luong Render)'
 }
 $Apps = @(
-    [pscustomobject]@{ Step=1; Group='common'; Flow='common'; Key='python'; Name='Python 3.12'; Id='Python.Python.3.12'
+    [pscustomobject]@{ Group='common'; Flow='common'; Key='git'; Name='Git'; Id='Git.Git'
+        Note='Dong bo code giua cac may (git clone / pull / push)'
+        Detect={ $g = Get-Command git -ErrorAction SilentlyContinue; if ($g) { $g.Source } elseif (Test-Path 'C:\Program Files\Git\cmd\git.exe') { 'C:\Program Files\Git\cmd\git.exe' } } }
+    [pscustomobject]@{ Group='common'; Flow='common'; Key='python'; Name='Python 3.12'; Id='Python.Python.3.12'
         Note='Nen cho .venv cua ca 2 luong'; Detect={ Find-Python312 } }
 
-    [pscustomobject]@{ Step=2; Group='mask'; Flow='mask'; Key='masktool'; Name='Tool tao mask (BiRefNet + GPU)'; Id=''
+    [pscustomobject]@{ Group='mask'; Flow='mask'; Key='masktool'; Name='Tool tao mask (BiRefNet + GPU)'; Id=''
         Note='Can thu muc tools\Batch_AI_Background_Remover_v4.0'
         Detect={ $p = Join-Path $MaskToolDir '.venv\Scripts\python.exe'; if (Test-Path $p) { $p } } }
 
-    [pscustomobject]@{ Step=3; Group='render'; Flow='render'; Key='venv'; Name='Thu vien harness (.venv)'; Id=''
+    [pscustomobject]@{ Group='render'; Flow='render'; Key='venv'; Name='Thu vien harness (.venv)'; Id=''
         Note='requirements.txt: open3d, trimesh, scipy...'; Detect={ Test-VenvReady } }
-    [pscustomobject]@{ Step=4; Group='render'; Flow='render'; Key='metashape'; Name='Agisoft Metashape Pro'; Id='Agisoft.Metashape.Professional'
+    [pscustomobject]@{ Group='render'; Flow='render'; Key='metashape'; Name='Agisoft Metashape Pro'; Id='Agisoft.Metashape.Professional'
         Note='Align anh + chieu texture. Can license Pro'; Detect={ if (Test-Path $MetashapeExe) { $MetashapeExe } } }
-    [pscustomobject]@{ Step=5; Group='render'; Flow='render'; Key='cloudcompare'; Name='CloudCompare'; Id='CloudCompare.CloudCompare'
+    [pscustomobject]@{ Group='render'; Flow='render'; Key='cloudcompare'; Name='CloudCompare'; Id='CloudCompare.CloudCompare'
         Note='ICP / chon diem bang tay'; Detect={ $p='C:\Program Files\CloudCompare\CloudCompare.exe'; if (Test-Path $p) { $p } } }
-    [pscustomobject]@{ Step=6; Group='render'; Flow='render'; Key='blender'; Name='Blender (ban moi nhat)'; Id='BlenderFoundation.Blender'
+    [pscustomobject]@{ Group='render'; Flow='render'; Key='blender'; Name='Blender (ban moi nhat)'; Id='BlenderFoundation.Blender'
         Note='UV, polish, xuat GLB'
         Detect={ $b = Get-ChildItem 'C:\Program Files\Blender Foundation\Blender *\blender.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1; if ($b) { $b.FullName } } }
 
-    [pscustomobject]@{ Step=7; Group='ai'; Flow='render'; Optional=$true; Key='ollama'; Name='Ollama (AI local)'; Id='Ollama.Ollama'
+    [pscustomobject]@{ Group='ai'; Flow='render'; Optional=$true; Key='ollama'; Name='Ollama (AI local)'; Id='Ollama.Ollama'
         Note='Chi can neu dung Vision QA offline thay Gemini/Claude'; Detect={ Find-Ollama } }
-    [pscustomobject]@{ Step=8; Group='ai'; Flow='render'; Optional=$true; Key='ollama_model'; Name="Model $VisionModel (~6 GB)"; Id=''
+    [pscustomobject]@{ Group='ai'; Flow='render'; Optional=$true; Key='ollama_model'; Name="Model $VisionModel (~6 GB)"; Id=''
         Note='Can Ollama, GPU >= 8 GB VRAM'; Detect={ if (Test-OllamaModel) { $VisionModel } } }
 )
+$n = 1; foreach ($a in $Apps) { $a | Add-Member -NotePropertyName Step -NotePropertyValue ($n++) }   # so buoc = thu tu trong mang
 function Get-Label($a) { '{0}. {1}' -f $a.Step, $a.Name }
 function Test-InFlow($a, [string]$flow) { $flow -eq 'all' -or $a.Flow -eq 'common' -or $a.Flow -eq $flow }
 
@@ -373,10 +377,10 @@ function New-Button([string]$text, [int]$x, [int]$y, [int]$w) {
     $form.Controls.Add($b); return $b
 }
 # Hang 1: chon nhanh theo luong
-$btnMask   = New-Button 'Chi luong MASK (1-2)'    12 374 170
-$btnRender = New-Button 'Chi luong RENDER (1,3-6)' 190 374 190
-$btnBoth   = New-Button 'Ca 2 luong (1-6)'         388 374 150
-$btnAI     = New-Button '+ AI local (7-8)'         546 374 130
+$btnMask   = New-Button 'Chi luong MASK (1-3)'    12 374 170
+$btnRender = New-Button 'Chi luong RENDER (1-2,4-7)' 190 374 190
+$btnBoth   = New-Button 'Ca 2 luong (1-7)'         388 374 150
+$btnAI     = New-Button '+ AI local (8-9)'         546 374 130
 # Hang 2: hanh dong
 $btnInstall = New-Button 'CAI DAT MUC DA CHON'     12 412 200
 $btnRefresh = New-Button 'Kiem tra lai'            220 412 120
@@ -387,7 +391,7 @@ $btnRender.Add_Click({ Select-Flow 'render' })
 $btnBoth.Add_Click({ Select-Flow 'all' })
 $btnAI.Add_Click({
     foreach ($i in $list.Items) { if ($i.Tag.Optional -and $i.SubItems[1].Text -ne 'DA CAI') { $i.Checked = $true } }
-    Write-Log 'Da them nhom AI local (7-8).'
+    Write-Log 'Da them nhom AI local (8-9).'
 })
 $btnNone.Add_Click({ foreach ($i in $list.Items) { $i.Checked = $false } })
 $btnRefresh.Add_Click({ Update-Status; Write-Log 'Da kiem tra lai trang thai.' })
