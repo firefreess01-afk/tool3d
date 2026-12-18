@@ -1,0 +1,30 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.qa_agent_config.json
+work/
+output/
+output_*/
+testdata/
+*.psx
+*.files/
+*.rsproj
+*.blend
+*.blend1
+*.zip
+batch_summary.csv
+batch_summary.json
+_supervisor_runs/
+
+*.log
+packs/
+
+# Thiet lap rieng cua tung may (khong dong bo giua cac may)
+config.local.yaml
+setup_log.txt
+
+# Moi truong cua tool di kem (dung lai bang SETUP_MAY_MOI.bat)
+tools/*/.venv/
+tools/*/.gpu_checked

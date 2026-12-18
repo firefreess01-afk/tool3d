@@ -1,0 +1,26 @@
+{
+  "provider": "gemini",
+  "gemini_api_key": "",
+  "gemini_model": "gemini-3.5-flash",
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_model": "qwen2.5vl:7b",
+  "openai_base_url": "https://api.openai.com/v1",
+  "openai_api_key": "",
+  "openai_model": "gpt-4.1-mini",
+  "auto_fix": false,
+  "max_fix_rounds": 1,
+  "pass_score_threshold": 8.2,
+  "timeout_sec": 150,
+  "render_clay_evidence": true,
+  "include_reference_photos": true,
+  "rubric_preset": "museum_strict",
+  "rubric_weights": {
+    "geometry_smoothness": 25,
+    "seam_and_form": 20,
+    "photo_color_fidelity": 20,
+    "lighting_and_mask": 15,
+    "metric_accuracy": 10,
+    "deliverables_ready": 10
+  },
+  "custom_rules": "- Phạt nặng nếu bề mặt vải/gốm bị rỗ tổ ong trên ảnh Clay.\n- Đối chiếu trực tiếp chữ thêu, hoa văn và tông màu với bảng ảnh chụp gốc.\n- Kiểm tra kỹ 4 cạnh viền: phát hiện bậc thang khớp nối, màng tam giác đen phẳng hoặc bóng đen bàn chụp."
+}

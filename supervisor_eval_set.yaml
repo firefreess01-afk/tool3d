@@ -1,0 +1,44 @@
+# Bộ hiện vật mẫu có đáp án cho Giai đoạn 5 (đánh giá AI supervisor).
+# Chạy: python -m core.supervisor_eval run --provider gemini
+#
+# expected  : các kết luận được coi là ĐÚNG (accept | needs_review | reject).
+# confirmed : false = đáp án mới là ĐỀ XUẤT từ số đo, người kiểm định chưa xác nhận.
+#             Hãy xem lại từng mục (nhất là các mục "pass" — số đo đạt chưa chắc ảnh đẹp),
+#             sửa expected nếu cần, rồi đặt confirmed: true.
+# Thư mục output_83-kl17_metashape và ..._r2_20261208 không có report.json nên không đưa vào.
+
+items:
+  - out_dir: output_3d3
+    expected: [needs_review, reject]
+    confirmed: false
+    source: "số đo: IoU tư thế 2 = 0.65 (fail, chưa có audit post-warp)"
+
+  - out_dir: output_3d3_metashape_auto_v2
+    expected: [accept]
+    confirmed: false
+    source: "số đo: mọi check pass — cần người xem ảnh để xác nhận"
+
+  - out_dir: output_3d3_realityscan
+    expected: [needs_review, reject]
+    confirmed: false
+    source: "số đo: IoU 0.82 / 0.63, painted_ratio 0.48"
+
+  - out_dir: output_3d3_realityscan_r2_20261207
+    expected: [needs_review, reject]
+    confirmed: false
+    source: "số đo: IoU tư thế 2 = 0.69, painted_ratio 0.51"
+
+  - out_dir: output_83-kl17_metashape_r2_20261208_r2_20261208
+    expected: [needs_review, reject]
+    confirmed: false
+    source: "số đo: IoU tư thế 2/3 = 0.15 / 0.20, align tư thế 2 = 79%"
+
+  - out_dir: output_83-kl17_metashape_r3_20261208
+    expected: [accept]
+    confirmed: false
+    source: "số đo: mọi check pass — cần người xem ảnh để xác nhận"
+
+  - out_dir: output_9351D2126_photo_only_thin
+    expected: [accept]
+    confirmed: false
+    source: "số đo: mọi check pass — cần người xem ảnh để xác nhận"
