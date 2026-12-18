@@ -1,0 +1,37 @@
+# Phien ban da kiem chung cho tool mask (2026-12-18).
+# KHONG chua onnxruntime* / nvidia-*: core.gpu_setup chon goi theo card cua tung may.
+attrs==26.1.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorama==0.4.6
+customtkinter==6.0.0
+darkdetect==0.8.0
+flatbuffers==26.12.11
+idna==3.22
+ImageIO==2.38.2
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+lazy-loader==0.6
+llvmlite==0.50.0
+networkx==3.7
+numba==0.68.1
+numpy==2.5.5
+opencv-python==5.1.0.95
+packaging==26.4
+pillow==13.0.0
+platformdirs==4.16.0
+pooch==1.9.0
+protobuf==7.37.0
+psutil==7.2.2
+PyMatting==1.1.16
+rawpy==0.28.0
+referencing==0.37.0
+rembg==2.0.93
+requests==2.34.2
+rpds-py==2026.9.1
+scikit-image==0.26.0
+scipy==1.18.1
+tifffile==2026.12.12
+tqdm==4.70.2
+typing_extensions==4.16.0
+urllib3==2.8.1

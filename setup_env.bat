@@ -18,7 +18,9 @@ if not exist ".venv\Scripts\python.exe" (
 )
 echo [2/3] Dang cai dat cac thu vien trong requirements.txt...
 "%~dp0.venv\Scripts\python.exe" -m pip install --upgrade pip
-"%~dp0.venv\Scripts\python.exe" -m pip install -r requirements.txt
+set "REQ=requirements.txt"
+if exist "requirements.lock.txt" set "REQ=requirements.lock.txt"
+"%~dp0.venv\Scripts\python.exe" -m pip install -r %REQ%
 if errorlevel 1 (
     echo [LOI] Cai thu vien that bai.
     pause

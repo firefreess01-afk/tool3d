@@ -188,9 +188,10 @@ function Install-Venv {
         Write-Log "Tao .venv bang $py ..."
         & $py -m venv (Join-Path $Root '.venv')
     }
-    Write-Log 'pip install -r requirements.txt (xem cua so den)...'
+    $req = if (Test-Path (Join-Path $Root 'requirements.lock.txt')) { 'requirements.lock.txt' } else { 'requirements.txt' }
+    Write-Log "pip install -r $req (xem cua so den)..."
     [void](Invoke-Step $venvPy '-m pip install --upgrade pip')
-    $code = Invoke-Step $venvPy '-m pip install -r requirements.txt'
+    $code = Invoke-Step $venvPy "-m pip install -r $req"
     if ($code -eq 0) { Write-Log '  -> OK: thu vien Python' } else { Write-Log "  -> LOI pip (ma $code)" }
 }
 
@@ -208,13 +209,40 @@ function Install-MaskTool {
     }
     Write-Log 'Cai thu vien tool mask (rembg, onnxruntime...)...'
     [void](Invoke-Step $venvPy '-m pip install --upgrade pip' $MaskToolDir)
-    $code = Invoke-Step $venvPy '-m pip install -r requirements.txt' $MaskToolDir
+    $req = if (Test-Path (Join-Path $MaskToolDir 'requirements.lock.txt')) { 'requirements.lock.txt' } else { 'requirements.txt' }
+    $code = Invoke-Step $venvPy "-m pip install -r $req" $MaskToolDir
     if ($code -ne 0) { Write-Log "  -> LOI pip tool mask (ma $code)"; return }
     if (Test-Path (Join-Path $MaskToolDir 'core\gpu_setup.py')) {
         Write-Log 'Cai goi GPU cho tool mask (core.gpu_setup)...'
         [void](Invoke-Step $venvPy '-m core.gpu_setup' $MaskToolDir)
     }
+    Save-MaskModel $venvPy
     Write-Log '  -> OK: tool mask'
+}
+
+function Get-MaskModelName {
+    # auto_mask.model: config.local.yaml uu tien hon config.yaml
+    foreach ($name in 'config.local.yaml', 'config.yaml') {
+        $p = Join-Path $Root $name
+        if (-not (Test-Path $p)) { continue }
+        $inBlock = $false
+        foreach ($line in Get-Content $p -Encoding UTF8) {
+            if ($line -match '^auto_mask:') { $inBlock = $true; continue }
+            if ($inBlock -and $line -match '^\S') { break }
+            if ($inBlock -and $line -match '^\s+model:\s*"?([\w\-\.]+)"?') { return $matches[1] }
+        }
+    }
+    return 'birefnet-general'
+}
+
+function Save-MaskModel([string]$venvPy) {
+    # Chi tai model ma harness dung (auto_mask.model). Model khac: tool tu tai khi chon trong giao dien.
+    $model = Get-MaskModelName
+    $have = (Test-Path (Join-Path $env:USERPROFILE ".rembg\models\$model")) -or (Test-Path (Join-Path $env:USERPROFILE ".u2net\$model.onnx"))
+    if ($have) { Write-Log "  Model mask '$model' da co san."; return }
+    Write-Log "Tai san model mask '$model' cho harness (co the ~1 GB, xem cua so den)..."
+    $code = Invoke-Step $venvPy "-c `"from rembg import new_session; new_session('$model'); print('OK')`"" $MaskToolDir
+    if ($code -eq 0) { Write-Log "  -> OK: model $model" } else { Write-Log "  -> LOI tai model $model (ma $code) - tool se tu tai lai lan chay dau" }
 }
 
 function Install-OllamaModel {
@@ -297,6 +325,12 @@ if ($Auto) {
     if ($DryRun) { Show-Summary; exit 0 }
     Install-Selected $missing
     Show-Summary
+    $venvPy = Join-Path $Root '.venv\Scripts\python.exe'
+    if ((Test-Path $venvPy) -and (Test-Path (Join-Path $Root 'doctor.py'))) {
+        Write-Host ''
+        Write-Host '===== KIEM TRA SUC KHOE (doctor.py - chay thu Metashape/Blender) ====='
+        & $venvPy (Join-Path $Root 'doctor.py')
+    }
     Write-Log "Xong. Nhat ky: $LogFile"
     Write-Host ''
     Write-Host 'Bam Enter de dong...'
