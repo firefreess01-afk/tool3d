@@ -2,7 +2,7 @@
 # Architecture: Agisoft Metashape Pro / Epic Games RealityScan 2.x + CloudCompare + Silhouette/Real QA + AI VLM Agent
 
 photogrammetry:
-  engine: "auto"               # auto (uses Metashape if installed & usable, else RealityScan; or force "realityscan" / "metashape")
+  engine: "metashape"          # metashape (dang phat trien) | realityscan (dong bang, xem DECISIONS.md) | auto (Metashape neu co, khong thi RealityScan)
 
 realityscan:
   executable: "C:\\Program Files\\Epic Games\\RealityScan_2.2\\RealityScan.exe"
