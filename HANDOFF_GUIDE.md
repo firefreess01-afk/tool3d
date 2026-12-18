@@ -59,7 +59,7 @@
 ## 3. Hướng Dẫn Cài Đặt Nhanh (Cho Lập Trình Viên Mới)
 
 ### Bước 1: Giải nén & tạo môi trường ảo Python
-Giải nén gói bàn giao `stl-tex-harness_handoff_*.zip`, vào thư mục `stl-tex-harness\` và chạy 1-click **`setup_env.bat`** (hoặc chạy PowerShell):
+Giải nén gói bàn giao `stl-tex-harness_handoff_*.zip`, vào thư mục `stl-tex-harness\` và click đúp **`0.cai_dat_may_moi.bat`** (cài app + `.venv` theo luồng Mask/Render), xong chạy **`1.kiem_tra_moi_truong.bat`**. Cài tay `.venv` bằng PowerShell:
 
 ```powershell
 cd path\to\stl-tex-harness
@@ -79,7 +79,7 @@ Chỉnh lại nếu máy cài ở ổ khác:
 - `cloudcompare.executable`
 
 ### Bước 3: Khởi động Web Control Panel
-Click đúp **`launch_control_panel.bat`** hoặc chạy:
+Click đúp **`3.render_dung_3d.bat`** hoặc chạy:
 ```powershell
 .\.venv\Scripts\python.exe app_ui.py --port 8765
 ```
@@ -92,7 +92,7 @@ Mở trình duyệt tại **http://127.0.0.1:8765**.
 
 ### Bước 4: Cấu hình API Key cho Auto-QA Agent (Tùy chọn)
 - Copy `.qa_agent_config.example.json` thành `.qa_agent_config.json` (file này nằm trong `.gitignore`, **tuyệt đối không commit**), hoặc nhập trực tiếp trên tab **Auto-QA Agent** của giao diện Web.
-- Copy `.env.example` thành `.env` nếu muốn cấu hình qua biến môi trường (`GEMINI_API_KEY` / `OPENAI_API_KEY`).
+- Copy `.env.example` thành `.env` nếu muốn cấu hình qua biến môi trường (`GEMINI_API_KEY`).
 
 ---
 
@@ -106,9 +106,11 @@ Mở trình duyệt tại **http://127.0.0.1:8765**.
 | `main.py` | CLI chính hỗ trợ đủ 7 chế độ: `rigid`, `rigid-multiface`, `thin-2sided`, `soft-deformable`, `photo-only-rigid`, `photo-only-soft`, `photo-only-thin` cùng cờ `--engine`, `--sheet-thickness-mm`, `--export-blend-polish`. |
 | `batch_run.py` | CLI chạy hàng loạt quét thư mục gốc, tự phân loại từng hiện vật, xuất `batch_summary.csv` / `.json`. |
 | `fix_feedback.py` | CLI Stage 6 hậu kỳ Blender theo mô tả tiếng Việt + chọn điểm 3D tương tác (`--pick`). |
-| `setup_env.bat` | Tạo `.venv`, cài `requirements.txt`, chạy smoke test. |
-| `launch_control_panel.bat` | Mở Web Control Panel (`:8765`). |
-| `reexport_all_polished.bat` | Xuất hàng loạt lại GLB + View OBJ + Master PNG sau khi hậu sĩ chỉnh tay trên các file `<ID>_polish.blend`. |
+| `0.cai_dat_may_moi.bat` | Cài app + `.venv` theo luồng (Mask / Render / cả 2). |
+| `1.kiem_tra_moi_truong.bat` | `doctor.py`: PASS/WARN/FAIL từng thành phần. |
+| `2.mask_tach_nen_anh.bat` | Mở tool mask (BiRefNet) để tạo mask tay cho ảnh. |
+| `3.render_dung_3d.bat` | Mở Web Control Panel (`:8765`). |
+| `4.render_xuat_lai_sau_blender.bat` | Xuất hàng loạt lại GLB + View OBJ + Master PNG sau khi hậu sĩ chỉnh tay trên các file `<ID>_polish.blend`. |
 
 ### 4.2. Thư mục `core/` (56 modules — bảng dưới liệt kê các module chính)
 | Module | Vai trò kỹ thuật |

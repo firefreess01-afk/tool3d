@@ -1,5 +1,11 @@
 # DECISIONS — quyết định quan trọng (mới nhất ở trên, vài dòng mỗi mục)
 
+## 2026-12-18 — File .bat đánh số theo thứ tự dùng
+- **Chọn:** gốc repo chỉ còn `.bat` đánh số: 0 cài đặt, 1 kiểm tra, 2 mask, 3–4 render, 9 đồng bộ.
+  Ít dùng chuyển vào `tien_ich\`. Thêm mới thì lấy số trống, không đánh số lại.
+- **Vì sao:** người dùng thấy ngay làm gì trước/sau; tách rõ luồng Mask và Render.
+- **Bỏ:** `setup_env.bat` (trùng bước 4 của `0.cai_dat_may_moi.bat`).
+
 ## 2026-12-18 — Tập trung Agisoft, RealityScan đóng băng
 - **Chọn:** Agisoft Metashape Pro là engine duy nhất đang phát triển. RealityScan **giữ code,
   không phát triển thêm, không xóa** — sẽ phát triển lại sau.
@@ -11,7 +17,7 @@
 
 ## 2026-12-18 — Phát triển nhiều máy
 - **Chọn:** git + remote private là nguồn gốc duy nhất; môi trường dựng lại bằng
-  `SETUP_MAY_MOI.bat` + `requirements.lock.txt`; thiết lập riêng máy trong `config.local.yaml`.
+  `0.cai_dat_may_moi.bat` + `requirements.lock.txt`; thiết lập riêng máy trong `config.local.yaml`.
 - **Vì sao:** tool được phát triển luân phiên trên nhiều máy; chép thư mục tay làm lệch phiên bản
   và mất lịch sử.
 - **Bỏ:** chuyển máy bằng zip (`pack_for_new_machine` chỉ còn là phương án khi không có mạng).

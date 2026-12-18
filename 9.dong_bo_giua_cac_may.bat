@@ -3,7 +3,7 @@ setlocal EnableDelayedExpansion
 chcp 65001 >nul
 title stl-tex-harness - Dong bo giua cac may
 cd /d "%~dp0"
-where git >nul 2>nul || (echo [LOI] Chua cai Git -^> SETUP_MAY_MOI.bat & pause & exit /b 1)
+where git >nul 2>nul || (echo [LOI] Chua cai Git -^> 0.cai_dat_may_moi.bat & pause & exit /b 1)
 git remote get-url origin >nul 2>nul || (
     echo [LOI] Repo chua co remote. Tao repo private tren GitHub/GitLab roi chay:
     echo        git remote add origin ^<url^>
@@ -30,7 +30,7 @@ git pull --ff-only || (echo [LOI] Khong pull thang duoc - co the 2 may cung sua.
 git diff --quiet !OLD! HEAD -- requirements.lock.txt tools/Batch_AI_Background_Remover_v4.0/requirements.lock.txt || (
     echo.
     echo [!] Thu vien da thay doi -^> cap nhat moi truong:
-    call "%~dp0SETUP_MAY_MOI.bat"
+    call "%~dp00.cai_dat_may_moi.bat"
 )
 echo.
 echo ---- NOW.md (dang lam gi / buoc tiep theo) ----
@@ -53,5 +53,5 @@ git commit -m "!MSG!" || (pause & exit /b 1)
 :push
 git push || (echo [LOI] Push that bai - thu: git pull --rebase roi chay lai & pause & exit /b 1)
 echo.
-echo [OK] Da day len remote. May khac chi can chay SYNC.bat -^> 1.
+echo [OK] Da day len remote. May khac chi can chay 9.dong_bo_giua_cac_may.bat -^> 1.
 pause

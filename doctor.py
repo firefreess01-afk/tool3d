@@ -73,7 +73,7 @@ def c_git():
     try:
         r = _run(["git", "-C", str(ROOT), "status", "--porcelain", "--branch"], timeout=15)
     except FileNotFoundError:
-        return FAIL, "Chua cai Git -> SETUP_MAY_MOI.bat buoc 1"
+        return FAIL, "Chua cai Git -> 0.cai_dat_may_moi.bat buoc 1"
     if r.returncode != 0:
         return WARN, "Thu muc chua phai repo git (git clone thay vi chep tay)"
     lines = r.stdout.splitlines()
@@ -118,7 +118,7 @@ def c_lock():
     missing = [n for n in want if n not in have]
     diff = [f"{n} {have[n]}!={want[n]}" for n in want if n in have and have[n] != want[n]]
     if missing:
-        return FAIL, f"Thieu {len(missing)} goi ({', '.join(missing[:5])}) -> SETUP_MAY_MOI.bat buoc 4"
+        return FAIL, f"Thieu {len(missing)} goi ({', '.join(missing[:5])}) -> 0.cai_dat_may_moi.bat buoc 4"
     if diff:
         return WARN, f"{len(diff)} goi khac phien ban: {', '.join(diff[:4])} -> pip install -r requirements.lock.txt"
     return PASS, f"{len(want)} goi dung phien ban"
@@ -145,7 +145,7 @@ def c_mask_tool():
         return PASS, "auto_mask tat (enabled: false) - bo qua"
     py, tool_dir, why = tool_python(s)
     if why:
-        return FAIL, why + " -> SETUP_MAY_MOI.bat buoc 3"
+        return FAIL, why + " -> 0.cai_dat_may_moi.bat buoc 3"
     return PASS, str(tool_dir)
 
 
@@ -161,7 +161,7 @@ def c_mask_gpu():
     code = "import rembg, onnxruntime as o; print(','.join(o.get_available_providers()))"
     r = _run([str(py), "-c", code], timeout=90, cwd=tool_dir)
     if r.returncode != 0:
-        return FAIL, (r.stderr.strip().splitlines() or ["import loi"])[-1] + " -> SETUP_MAY_MOI.bat buoc 3"
+        return FAIL, (r.stderr.strip().splitlines() or ["import loi"])[-1] + " -> 0.cai_dat_may_moi.bat buoc 3"
     prov = r.stdout.strip()
     if s.get("use_gpu", True) and not any(p in prov for p in ("CUDAExecutionProvider", "DmlExecutionProvider")):
         return WARN, f"Chi co CPU ({prov}) -> mask cham. Chay: <tool>\\.venv\\Scripts\\python -m core.gpu_setup"
@@ -187,7 +187,7 @@ def c_metashape(full: bool):
     from core.system_info import find_metashape_info
     exe, ver = find_metashape_info(_config())
     if not exe:
-        return FAIL, "Khong thay metashape.exe -> SETUP_MAY_MOI.bat buoc 5"
+        return FAIL, "Khong thay metashape.exe -> 0.cai_dat_may_moi.bat buoc 5"
     if not full:
         return PASS, f"{exe} {ver}".strip()
     with tempfile.TemporaryDirectory() as td:
@@ -214,7 +214,7 @@ def c_blender(full: bool):
     from core.system_info import find_blender_info
     exe, ver = find_blender_info(_config())
     if not exe:
-        return FAIL, "Khong thay blender.exe -> SETUP_MAY_MOI.bat buoc 7"
+        return FAIL, "Khong thay blender.exe -> 0.cai_dat_may_moi.bat buoc 7"
     if not full:
         return PASS, f"{exe} {ver}".strip()
     r = _run([str(exe), "--background", "--factory-startup", "--python-expr",

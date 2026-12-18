@@ -25,6 +25,6 @@ packs/
 config.local.yaml
 setup_log.txt
 
-# Moi truong cua tool di kem (dung lai bang SETUP_MAY_MOI.bat)
+# Moi truong cua tool di kem (dung lai bang 0.cai_dat_may_moi.bat)
 tools/*/.venv/
 tools/*/.gpu_checked

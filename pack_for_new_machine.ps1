@@ -1,6 +1,6 @@
 # Dong goi stl-tex-harness de mang sang may moi (chay o MAY CU).
 # Tao 1 file zip gom: code harness + tool mask (bo .venv) + .env/.qa_agent_config.json (neu co).
-# O may moi: giai nen -> bam dup SETUP_MAY_MOI.bat.
+# O may moi: giai nen -> bam dup 0.cai_dat_may_moi.bat.
 #   powershell -ExecutionPolicy Bypass -File pack_for_new_machine.ps1 [-OutZip D:\stl-tex-harness_setup.zip] [-NoSecrets]
 param(
     [string]$OutZip = '',
@@ -45,4 +45,4 @@ $mb = [math]::Round((Get-Item $OutZip).Length / 1MB, 1)
 Write-Host ''
 Write-Host "XONG: $OutZip ($mb MB)"
 if (-not $NoSecrets) { Write-Host 'Luu y: zip co chua .env (API key) neu co - dung chia se cong khai.' }
-Write-Host 'May moi: giai nen -> bam dup stl-tex-harness\SETUP_MAY_MOI.bat'
+Write-Host 'May moi: giai nen -> bam dup stl-tex-harness\0.cai_dat_may_moi.bat'

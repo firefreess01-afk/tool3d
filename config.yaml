@@ -169,7 +169,7 @@ blender:
 
 # Tự tạo mask cho tư thế KHÔNG có thư mục mask (core/auto_mask.py) bằng tool
 # "Batch AI Background Remover v4.0" (rembg + BiRefNet, GPU). Tool chạy bằng .venv riêng của nó
-# (SETUP_MAY_MOI.bat bước 2 tạo .venv đó). Mask người dùng đã chọn không bao giờ bị ghi đè.
+# (0.cai_dat_may_moi.bat bước 3 tạo .venv đó; mở tool tay: 2.mask_tach_nen_anh.bat). Mask người dùng đã chọn không bao giờ bị ghi đè.
 # Tool đi kèm project ở tools\Batch_AI_Background_Remover_v4.0. Muốn dùng bản khác trên 1 máy:
 # ghi auto_mask.tool_dir trong config.local.yaml (không ghi đường dẫn tuyệt đối vào file này).
 #   Tạo mask riêng cho 1 thư mục: python -m core.auto_mask <thư mục ảnh>

@@ -6,6 +6,22 @@ Hệ thống tự động hóa bắn màu texture photogrammetry theo kiến tr�
 
 ---
 
+## Dùng tool: bấm đúp các file `.bat` theo số
+
+| Số | File | Luồng | Khi nào |
+|---|---|---|---|
+| 0 | `0.cai_dat_may_moi.bat` | Cài đặt | Máy mới, hoặc khi thư viện đổi. Chọn luồng Mask / Render / cả 2 |
+| 1 | `1.kiem_tra_moi_truong.bat` | Kiểm tra | Sau bước 0, hoặc khi có gì lỗi (PASS/WARN/FAIL kèm cách sửa) |
+| 2 | `2.mask_tach_nen_anh.bat` | **Mask** | Tạo mask tay cho ảnh. Bỏ qua được: bước 3 tự tạo mask còn thiếu |
+| 3 | `3.render_dung_3d.bat` | **Render** | Mở Control Panel (http://127.0.0.1:8765), dựng 3D bằng Metashape + Blender |
+| 4 | `4.render_xuat_lai_sau_blender.bat` | **Render** | Sau khi chỉnh tay `*_polish.blend` trong Blender: xuất lại GLB/OBJ/PNG |
+| 9 | `9.dong_bo_giua_cac_may.bat` | Phát triển | 1 = đến máy này (pull) · 2 = rời máy (commit + push) |
+
+Ít dùng, nằm trong `tien_ich\`: `chon_app_de_cai.bat` (tick từng app để cài/sửa),
+`dong_goi_may_offline.bat` (đóng zip sang máy không có mạng/git).
+
+---
+
 ## Quy trình 5 giai đoạn
 
 1. **Stage 1 — Kiểm tra STL gốc (`core/stl_inspector.py`):** Chỉ đọc (read-only), không sửa hay giảm lưới `.stl`; lưu mốc `orig_bbox_size`, `orig_bbox_center`, `orig_centroid`.

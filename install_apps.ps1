@@ -1,6 +1,6 @@
 # stl-tex-harness - Cai dat ung dung cho may moi
-#   install_apps.bat         -> mo panel, tick app muon cai roi bam "Cai dat"
-#   SETUP_MAY_MOI.bat        -> tu dong cai TAT CA muc con thieu, khong can bam gi (-Auto)
+#   tien_ich\chon_app_de_cai.bat         -> mo panel, tick app muon cai roi bam "Cai dat"
+#   0.cai_dat_may_moi.bat        -> tu dong cai TAT CA muc con thieu, khong can bam gi (-Auto)
 #
 # THU TU CAI (1 -> 9), chia theo luong (so buoc tu dong = thu tu trong $Apps):
 #   [A] CHUNG          1. Git   2. Python 3.12
@@ -274,10 +274,13 @@ function Complete-Setup {
     # Loi tat ngoai Desktop cho Control Panel
     try {
         $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'stl-tex-harness Control Panel.lnk'
-        if (-not (Test-Path $lnk)) {
+        $target = Join-Path $Root '3.render_dung_3d.bat'
+        $old = $null
+        if (Test-Path $lnk) { $old = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath }
+        if ($old -ne $target) {   # chua co, hoac tro toi ten cu / thu muc khac -> tao lai
             $sh = New-Object -ComObject WScript.Shell
             $s = $sh.CreateShortcut($lnk)
-            $s.TargetPath = Join-Path $Root 'launch_control_panel.bat'
+            $s.TargetPath = Join-Path $Root '3.render_dung_3d.bat'
             $s.WorkingDirectory = $Root
             $s.Save()
             Write-Log 'Da tao loi tat "stl-tex-harness Control Panel" ngoai Desktop.'

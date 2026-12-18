@@ -9,14 +9,17 @@
 - Trả lời người dùng bằng tiếng Việt.
 
 ## Bắt đầu / kết thúc phiên
-- Bắt đầu: `SYNC.bat` → 1 (pull + doctor), đọc `NOW.md`.
-- Kết thúc: cập nhật `NOW.md` (đang làm gì, bước tiếp theo, vướng gì) → `SYNC.bat` → 2 (commit + push).
-- Môi trường lỗi/thiếu: `doctor.bat` (đầy đủ) hoặc `.venv\Scripts\python.exe doctor.py --quick`.
+- Bắt đầu: `9.dong_bo_giua_cac_may.bat` → 1 (pull + doctor), đọc `NOW.md`.
+- Kết thúc: cập nhật `NOW.md` (đang làm gì, bước tiếp theo, vướng gì) → `9.dong_bo_giua_cac_may.bat` → 2 (commit + push).
+- Môi trường lỗi/thiếu: `1.kiem_tra_moi_truong.bat` (đầy đủ) hoặc `.venv\Scripts\python.exe doctor.py --quick`.
 
 ## Lệnh
 - Test: `.venv\Scripts\python.exe -m pytest -q tests -p no:cacheprovider` (phải xanh trước khi commit).
-- Chạy panel: `launch_control_panel.bat` (http://127.0.0.1:8765).
-- Setup máy mới: `SETUP_MAY_MOI.bat` (chi tiết: comment đầu `install_apps.ps1`).
+- Chạy panel: `3.render_dung_3d.bat` (http://127.0.0.1:8765).
+- Setup máy mới: `0.cai_dat_may_moi.bat` (chi tiết: comment đầu `install_apps.ps1`).
+- File `.bat` cho người dùng: ở gốc, đánh số theo thứ tự dùng (0 cài, 1 kiểm tra, 2 mask, 3–4 render,
+  9 đồng bộ; bảng trong `README.md`). Tiện ích ít dùng: `tien_ich\`. Thêm `.bat` mới → chọn số
+  còn trống theo luồng, không đánh số lại file cũ (tránh vỡ lối tắt, tài liệu trên các máy khác).
 
 ## Quy tắc không được phá
 1. **Không đường dẫn tuyệt đối riêng 1 máy trong file được commit.** App tự dò

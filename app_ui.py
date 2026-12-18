@@ -9,7 +9,7 @@ Provides:
 
 Usage:
   python app_ui.py --port 8765
-  # or double-click launch_control_panel.bat
+  # or double-click 3.render_dung_3d.bat
 """
 
 from __future__ import annotations

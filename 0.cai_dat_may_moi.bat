@@ -1,8 +1,8 @@
 @echo off
-title stl-tex-harness - Setup may moi (tu dong)
+title [0] Cai dat may moi (tu dong)
 cd /d "%~dp0"
 echo ============================================================
-echo   stl-tex-harness - SETUP MAY MOI
+echo   [0] CAI DAT MAY MOI  -  xong thi chay 1.kiem_tra_moi_truong.bat
 echo ============================================================
 echo   THU TU CAI:
 echo   [A] CHUNG         1. Git   2. Python 3.12

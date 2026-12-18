@@ -33,7 +33,7 @@ Chi tiết lệnh chạy: `README.md`. Lịch sử cũ: `HANDOFF.md` (dài, ch�
 (bản chụp không bị `config.local.yaml` ghi đè).
 
 ## Môi trường
-`SETUP_MAY_MOI.bat` / `install_apps.ps1` dựng lại môi trường (9 bước, 4 nhóm).
+`0.cai_dat_may_moi.bat` / `install_apps.ps1` dựng lại môi trường (9 bước, 4 nhóm).
 `doctor.py` kiểm tra nó chạy được thật (license Metashape, Blender nền, GPU của tool mask…).
 
 ## Điểm cần dọn (chưa làm)
