@@ -33,6 +33,10 @@
    Máy mới: nhập lại key trong tab Auto-QA hoặc chép file này thủ công.
 5. **Dữ liệu lớn không vào git**: ảnh chụp, `output_*`, `work/`, `.blend`, `.psx`, model AI.
 
+## Trọng tâm hiện tại
+- **Engine: chỉ Agisoft Metashape Pro.** RealityScan đóng băng (giữ code, không phát triển, không
+  xóa) — xem `DECISIONS.md`. Tính năng mới không cần làm song song cho RealityScan.
+
 ## Trước khi thêm tính năng (chống phình)
 - Ưu tiên **thay thế** hơn thêm. Tính năng mới làm cùng việc với cái cũ → nói rõ cái nào bỏ.
 - Mỗi việc **một cách mặc định**. Tùy chọn dự phòng được, không để 3 cách ngang hàng.

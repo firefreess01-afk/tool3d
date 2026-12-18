@@ -1,5 +1,14 @@
 # DECISIONS — quyết định quan trọng (mới nhất ở trên, vài dòng mỗi mục)
 
+## 2026-12-18 — Tập trung Agisoft, RealityScan đóng băng
+- **Chọn:** Agisoft Metashape Pro là engine duy nhất đang phát triển. RealityScan **giữ code,
+  không phát triển thêm, không xóa** — sẽ phát triển lại sau.
+- **Nghĩa là:** tính năng mới chỉ làm cho Metashape; không bắt buộc làm song song cho RealityScan.
+  Không xóa/sửa `core/realityscan.py` trừ khi cần để luồng Metashape chạy đúng.
+- **Lưu ý:** `realityscan.py` đang chứa ~280 dòng luồng Metashape cũng dùng
+  (`export_web_pbr_glb_universal`, `filter_tie_points_by_masks`,
+  `compute_pose_visibility_weights_for_rigid`) — nên tách ra module chung.
+
 ## 2026-12-18 — Phát triển nhiều máy
 - **Chọn:** git + remote private là nguồn gốc duy nhất; môi trường dựng lại bằng
   `SETUP_MAY_MOI.bat` + `requirements.lock.txt`; thiết lập riêng máy trong `config.local.yaml`.

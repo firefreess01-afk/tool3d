@@ -38,5 +38,11 @@ Chi tiết lệnh chạy: `README.md`. Lịch sử cũ: `HANDOFF.md` (dài, ch�
 
 ## Điểm cần dọn (chưa làm)
 - Hai engine dựng ảnh (Metashape, RealityScan — `core/realityscan.py`) chưa chung một interface.
+  RealityScan đang **đóng băng** (tập trung Metashape); khi phát triển lại thì làm interface chung trước.
+- `realityscan.py` chứa ~280 dòng dùng chung với Metashape (xuất GLB, lọc tie point, trọng số tư thế).
+- TEASER++ (`registration.py`) là nhánh chết: thư viện không được cài ở đâu.
+- 3 hệ QA bằng AI chồng nhau: `vlm_qa.py` (đang tắt), `auto_qa_agent.py` (đang dùng, Gemini),
+  `claude_supervisor.py` + `gemini_supervisor.py`. Mỗi cái tự gọi Gemini theo cách riêng.
+- 6 module `core/texture_*` là công cụ chạy tay (README mục 9), nằm lẫn với code pipeline.
 - Nhiều provider AI (Vision QA + supervisor Claude/Gemini) phân nhánh rải rác.
 - File quá lớn: `app_ui.py`, `core/multiface_orchestrator.py`, `core/ortho_stitch_matcher.py`.
