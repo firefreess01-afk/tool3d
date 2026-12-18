@@ -3,7 +3,7 @@
 Aligns the standard mm-scale STL (source) into Metashape's arbitrary local
 coordinate space (target = rough_mesh.obj) using:
   1. Rotation-invariant RMS-radius & centroid normalization.
-  2. Global registration: TEASER++ (if available) + Open3D FPFH/RANSAC (with scaling)
+  2. Global registration: Open3D FPFH/RANSAC (with scaling)
      + Proper-rotation PCA multi-start (strictly det(R) = +1, never reflections).
   3. Multi-scale ICP with scaling + final rigid polish.
 
@@ -142,64 +142,6 @@ def _preprocess_fpfh(
         o3d.geometry.KDTreeSearchParamHybrid(radius=voxel_size * 5.0, max_nn=100),
     )
     return down, fpfh
-
-
-def _try_teaser_registration(
-    src_down: o3d.geometry.PointCloud,
-    tgt_down: o3d.geometry.PointCloud,
-    src_fpfh: o3d.pipelines.registration.Feature,
-    tgt_fpfh: o3d.pipelines.registration.Feature,
-    voxel_size: float,
-    logger: logging.Logger | None = None,
-) -> np.ndarray | None:
-    """Optional TEASER++ global registration with scale if teaserpp_python is installed."""
-    try:
-        import teaserpp_python  # type: ignore
-    except ImportError:
-        return None
-
-    from scipy.spatial import cKDTree
-
-    src_feat = np.asarray(src_fpfh.data, dtype=np.float64).T
-    tgt_feat = np.asarray(tgt_fpfh.data, dtype=np.float64).T
-    if len(src_feat) < 10 or len(tgt_feat) < 10:
-        return None
-
-    # Mutual nearest neighbors in FPFH space
-    tree_t = cKDTree(tgt_feat)
-    tree_s = cKDTree(src_feat)
-    _, idx_st = tree_t.query(src_feat, k=1)
-    _, idx_ts = tree_s.query(tgt_feat, k=1)
-    mutual = [i for i, j in enumerate(idx_st) if idx_ts[j] == i]
-    if len(mutual) < 6:
-        return None
-
-    src_pts = np.asarray(src_down.points, dtype=np.float64)[mutual].T
-    tgt_pts = np.asarray(tgt_down.points, dtype=np.float64)[idx_st[mutual]].T
-
-    params = teaserpp_python.RobustRegistrationSolver.Params()
-    params.cbar2 = 1.0
-    params.noise_bound = voxel_size * 1.5
-    params.estimate_scaling = True
-    params.rotation_estimation_algorithm = (
-        teaserpp_python.RobustRegistrationSolver.ROTATION_ESTIMATION_ALGORITHM.GNC_TLS
-    )
-    params.rotation_gnc_factor = 1.4
-    params.rotation_max_iterations = 100
-    params.rotation_cost_threshold = 1e-12
-
-    solver = teaserpp_python.RobustRegistrationSolver(params)
-    solver.solve(src_pts, tgt_pts)
-    sol = solver.getSolution()
-    if not sol.valid or sol.scale <= 0:
-        return None
-
-    T = np.eye(4, dtype=np.float64)
-    T[:3, :3] = float(sol.scale) * np.asarray(sol.rotation, dtype=np.float64)
-    T[:3, 3] = np.asarray(sol.translation, dtype=np.float64)
-    if logger:
-        logger.info("TEASER++ produced valid candidate (scale=%.4f).", float(sol.scale))
-    return enforce_similarity(T)
 
 
 def _ransac_fpfh_candidates(
@@ -448,12 +390,6 @@ def register_stl_to_rough(
     tgt_down, tgt_fpfh = _preprocess_fpfh(tgt_n, voxel_size)
 
     candidates: list[tuple[str, np.ndarray]] = []
-    T_teaser = _try_teaser_registration(
-        src_down, tgt_down, src_fpfh, tgt_fpfh, voxel_size, logger=logger
-    )
-    if T_teaser is not None:
-        candidates.append(("teaser++", T_teaser))
-
     for i, T_r in enumerate(
         _ransac_fpfh_candidates(
             src_down, tgt_down, src_fpfh, tgt_fpfh, voxel_size, num_runs=ransac_runs
@@ -828,7 +764,7 @@ def register_stl_to_tie_points(
     the silhouette audit still run from it.
 
     Combines:
-      1. Global 3D alignment (TEASER++ / FPFH+RANSAC / 24 proper PCA orientations)
+      1. Global 3D alignment (FPFH+RANSAC / 24 proper PCA orientations)
       2. Fast 2D Silhouette IoU scoring on spread camera masks (locks against 180-deg flips)
       3. Fine similarity ICP via CloudCompare CLI (if installed) or built-in Trimmed Umeyama ICP
       4. Full-camera Silhouette IoU audit to flag drifted cameras before BuildTexture
@@ -893,15 +829,11 @@ def register_stl_to_tie_points(
     stl_n_diag = float(np.linalg.norm(stl_n_pts.max(axis=0) - stl_n_pts.min(axis=0)))
     voxel_size = max(0.025, voxel_ratio * stl_n_diag)
 
-    # 3. Global 3D candidates: TEASER++ + FPFH/RANSAC + all 24 proper PCA rotations (det=+1)
+    # 3. Global 3D candidates: FPFH/RANSAC + all 24 proper PCA rotations (det=+1)
     tp_down, tp_fpfh = _preprocess_fpfh(tp_n, voxel_size)
     stl_down, stl_fpfh = _preprocess_fpfh(stl_n, voxel_size)
 
     raw_candidates: list[tuple[str, np.ndarray]] = []
-    T_teaser = _try_teaser_registration(tp_down, stl_down, tp_fpfh, stl_fpfh, voxel_size, logger=logger)
-    if T_teaser is not None:
-        raw_candidates.append(("teaser++", T_teaser))
-
     for i, T_r in enumerate(
         _ransac_fpfh_candidates(tp_down, stl_down, tp_fpfh, stl_fpfh, voxel_size, num_runs=ransac_runs)
     ):
