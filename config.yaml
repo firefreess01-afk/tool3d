@@ -111,6 +111,10 @@ multiface:
   thin_render_scale: 0.12
   thin_max_evals: 120
   thin_edge_band: 0.20          # Normal dot-product band for thin outer rim feathering
+  thin_z_smooth_iters: 12       # làm mượt nếp tấm mỏng (preset vải thêu: 4 = giữ nếp vải)
+  thin_detail_normal: true      # photo-only-thin: vân dệt/chỉ thêu từ lưới Metashape -> normal map GLB
+  thin_detail_sigma_mm: 2.0     # chi tiết nhỏ hơn cỡ này vào normal map (lớn hơn = nếp, đã có trong hình)
+  thin_detail_strength: 1.0     # độ đậm normal map (1 = đúng độ cao đo được)
   # Mode C (`soft-deformable`: pillows, stuffed bags with straps)
   tps_anchors: 300              # Coarse visible anchors (Stage 2 auto-refines to 2.5x = 750 ruffle-biased anchors)
   tps_max_displacement_ratio: 0.16  # Max deformation cap (16% of object diagonal for floppy ruffles/straps)

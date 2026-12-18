@@ -357,6 +357,12 @@ def reexport_from_polish(
         bake_ao=bake_ao,
         logger=logger,
     )
+    # Thin sheets: re-apply the weave / stitch relief normal map built by the pipeline
+    from core.thin_detail_normal import THIN_DETAIL_NORMAL_NAME, apply_detail_normal_to_glb
+
+    detail_png = out_dir / "work" / THIN_DETAIL_NORMAL_NAME
+    if detail_png.is_file() and isinstance(web_glb_info, dict):
+        web_glb_info["detail_normal"] = apply_detail_normal_to_glb(bundle["final_glb"], detail_png, logger=logger)
     patch_glb_double_sided(bundle["final_glb"])
     try:
         a_type = json.loads((out_dir / "report.json").read_text(encoding="utf-8")).get("artifact_type")

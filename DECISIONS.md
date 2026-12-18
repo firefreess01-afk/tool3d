@@ -1,5 +1,15 @@
 # DECISIONS — quyết định quan trọng (mới nhất ở trên, vài dòng mỗi mục)
 
+## 2026-12-18 — Khăn thêu (photo-only-thin) hết "tấm mica" (43-D.21)
+- **Độ dày:** preset "Bức thêu 2 mặt" 2 mm → **0,5 mm**; làm mượt nếp 12 → 4 lần (`thin_z_smooth_iters`).
+- **Vân vải / chỉ thêu nổi:** `core/thin_detail_normal.py` lấy độ cao chi tiết (< 2 mm) từ lưới
+  Metashape từng mặt → normal map trong UV master → trộn vào normal map GLB. Hình học master
+  không đổi. Bật/tắt: `multiface.thin_detail_normal` (mặc định bật — thay normal map phẳng cũ).
+- **Ảnh nét bị loại (lỗi):** lọc "ảnh chụp thẳng" đo góc theo *vị trí* máy so với tâm khăn → loại
+  ảnh cận nhìn thẳng xuống góc khăn (26–31 px/mm). Sửa: đo theo *trục nhìn* của máy.
+- **Texture:** 2 mặt chiếm 0,48 × 0,96 mỗi nửa (cũ 0,43 × 0,90). **Không** làm 1 trang/mặt: chuỗi
+  GLB / polish / view OBJ giả định 1 texture, và ảnh nguồn (~20–30 px/mm) mới là giới hạn.
+
 ## 2026-12-18 — File .bat đánh số theo thứ tự dùng
 - **Chọn:** gốc repo chỉ còn `.bat` đánh số: 0 cài đặt, 1 kiểm tra, 2 mask, 3–4 render, 9 đồng bộ.
   Ít dùng chuyển vào `tien_ich\`. Thêm mới thì lấy số trống, không đánh số lại.

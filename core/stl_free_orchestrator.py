@@ -77,8 +77,11 @@ def _filter_thin_sheet_overhead_cameras(
         if lbl in bad_set:
             continue
         M = np.asarray(c["transform_c2w"], dtype=np.float64).reshape(4, 4)
-        pos_m = T_ms_to_master[:3, :3] @ M[:3, 3] + T_ms_to_master[:3, 3]
-        cos_z = float(abs(pos_m[2]) / max(float(np.linalg.norm(pos_m)), 1e-9))
+        # Angle of the camera's VIEW AXIS to the sheet normal. (The angle of its position seen
+        # from the sheet centre rejected straight-down close-ups over a corner of the cloth,
+        # i.e. the sharpest photos: 43-D.21 lost 26-31 px/mm close-ups, kept 10 px/mm views.)
+        axis_m = T_ms_to_master[:3, :3] @ M[:3, 2]
+        cos_z = float(abs(axis_m[2]) / max(float(np.linalg.norm(axis_m)), 1e-9))
         cands.append((cos_z, lbl))
 
     if len(cands) <= 6:
@@ -111,6 +114,40 @@ def _filter_thin_sheet_overhead_cameras(
                 len(oblique_disabled),
             )
     return audit
+
+
+def _apply_thin_detail_normal(
+    master_uv_obj: Path,
+    pose_artifacts: list[dict[str, Any]],
+    t_paths: list[Path],
+    work_dir: Path,
+    glb_path: Path,
+    mf_cfg: dict[str, Any],
+    logger: Any,
+) -> dict[str, Any]:
+    """Weave / stitch relief from the Metashape half meshes -> GLB normal map (geometry untouched)."""
+    from core.thin_detail_normal import (
+        THIN_DETAIL_NORMAL_NAME,
+        apply_detail_normal_to_glb,
+        build_thin_detail_normal_map,
+    )
+
+    try:
+        out_png = work_dir / THIN_DETAIL_NORMAL_NAME
+        info = build_thin_detail_normal_map(
+            master_uv_obj=master_uv_obj,
+            pose_meshes=[Path(pa["half_mesh_obj"]) for pa in pose_artifacts[:2]],
+            pose_T_to_master=[np.load(str(p)) for p in t_paths[:2]],
+            out_png=out_png,
+            sigma_mm=float(mf_cfg.get("thin_detail_sigma_mm", 2.0)),
+            strength=float(mf_cfg.get("thin_detail_strength", 1.0)),
+            logger=logger,
+        )
+        info["glb"] = apply_detail_normal_to_glb(glb_path, out_png, logger=logger)
+        return info
+    except Exception as exc:  # the GLB without detail is still a valid deliverable
+        logger.warning("[detail-normal] skipped: %s", exc)
+        return {"applied": False, "error": str(exc)}
 
 
 def _write_rigid_transformed_uv_obj(
@@ -664,6 +701,7 @@ def run_stl_free_pipeline(
                 match_mode=str(mf_cfg.get("thin_match_mode", "auto")),
                 edge_round_mm=float(mf_cfg.get("thin_edge_round_mm", 0.0) or 0.0),
                 edge_ratio=float(mf_cfg.get("thin_edge_ratio", 0.2) or 0.2),
+                z_smooth_iters=int(mf_cfg.get("thin_z_smooth_iters", 12)),
             )
             qa_match_src = Path(merge_m.get("ortho_match", {}).get("qa_ortho_match_path") or "")
             if qa_match_src.is_file():
@@ -1132,6 +1170,11 @@ def run_stl_free_pipeline(
             )
             web_glb_info = json.loads(glb_m_out.read_text(encoding="utf-8")).get("web_glb_info")
         if final_glb_path.exists():
+            if thin_sheet and bool(mf_cfg.get("thin_detail_normal", True)):
+                detail_info = _apply_thin_detail_normal(
+                    master_uv_obj, pose_artifacts, t_paths, work_dir, final_glb_path, mf_cfg, logger)
+                if web_glb_info is not None:
+                    web_glb_info["detail_normal"] = detail_info
             patch_glb_double_sided(final_glb_path)
             if thin_sheet and thin_upright_wanted(config, "photo-only-thin"):
                 stand_thin_glb_upright(final_glb_path, logger=logger, **thin_upright_opts(config))

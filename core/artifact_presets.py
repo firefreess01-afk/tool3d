@@ -141,11 +141,14 @@ PRESETS: list[dict[str, Any]] = [
         "id": "flat-2side", "group": "Mềm / vải", "label": "Bức thêu 2 mặt",
         "examples": "bức thêu, tranh thêu 2 mặt, khăn thêu, khăn tay",
         "stl_mode": "thin-2sided", "nostl_mode": "photo-only-thin", "erode_px": 4,
-        "sheet_thickness_mm": 2.0,
-        "config": {"multiface": {"thin_sheet_thickness_mm": 2.0}},
+        "sheet_thickness_mm": 0.5,
+        # 0.5 mm: real cloth is 0.3-0.6 mm (2 mm read as a plastic plate, 43-D.21). Light Z
+        # smoothing keeps the cloth folds; weave/stitch relief goes into the detail normal map.
+        "config": {"multiface": {"thin_sheet_thickness_mm": 0.5, "thin_z_smooth_iters": 4}},
         "status": "ready",
-        "note": "Chụp đủ 2 mặt. Ghép 2 mặt theo hình thêu xuyên vải + đường bao. Độ dày mặc định 2 mm, "
-                "mép cắt thẳng (như các bức thêu đã làm, vd. 9170d-2103).",
+        "note": "Chụp đủ 2 mặt. Ghép 2 mặt theo hình thêu xuyên vải + đường bao. Độ dày mặc định 0,5 mm "
+                "(vải thật 0,3–0,6), giữ nếp vải; vân dệt + chỉ thêu nổi lấy từ lưới Metashape vào normal map. "
+                "Chụp thêm ảnh cận thẳng từ trên xuống cho mặt nào cần nét hơn.",
     },
     {
         "id": "embroidery-cutout", "group": "Mềm / vải", "label": "Hoa thêu cắt rời",

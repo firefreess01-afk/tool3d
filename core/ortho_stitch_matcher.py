@@ -1249,8 +1249,8 @@ def _write_analytical_2island_uv_obj(
 ) -> Path:
     """Write a clean 2-island seamless UV OBJ directly for a watertight thin cloth sheet.
 
-    - Front (+Z): ONE giant seamless planar UV island on the LEFT half (`u in [0.025, 0.475]`).
-    - Back (-Z):  ONE giant seamless mirrored UV island on the RIGHT half (`u in [0.525, 0.975]`).
+    - Front (+Z): ONE giant seamless planar UV island on the LEFT half (at most `u in [0.01, 0.49]`).
+    - Back (-Z):  ONE giant seamless mirrored UV island on the RIGHT half (at most `u in [0.51, 0.99]`).
     - Perimeter rim: attached `0.0025` (~20 px at 8K) outward around the Front island edge so
       the thin vertical hem edge inherits continuous woven cloth color with ZERO black streaks!
     """
@@ -1277,7 +1277,9 @@ def _write_analytical_2island_uv_obj(
         ly = ys - cy
         sw, sh = span_x, span_y
 
-    sc_uv = min(0.43 / sw, 0.90 / sh)
+    # 0.48 x 0.96 of each half: ~0.01 (80 px at 8K) border and ~0.02 between islands, enough for
+    # the 32 px bake margin; was 0.43 x 0.90 (texel density +12%).
+    sc_uv = min(0.48 / sw, 0.96 / sh)
     # Front island centered at (0.25, 0.50); Back island mirrored horizontally at (0.75, 0.50)
     uv_front = np.column_stack([0.25 + lx * sc_uv, 0.50 + ly * sc_uv])
     uv_back = np.column_stack([0.75 - lx * sc_uv, 0.50 + ly * sc_uv])
@@ -1607,6 +1609,7 @@ def build_synthetic_thin_sheet_from_two_poses(
     match_mode: str = "auto",
     edge_round_mm: float = 0.0,
     edge_ratio: float = 0.2,
+    z_smooth_iters: int = 12,
 ) -> dict[str, Any]:
     """End-to-end Stage 2 for `photo-only-thin`:
       1. Auto-trim dark table background (if unmasked) & canonicalize Pose A & Pose B onto XY.
@@ -1746,7 +1749,7 @@ def build_synthetic_thin_sheet_from_two_poses(
         target_size_mm=target_size_mm,
         thickness_mm=thickness_mm,
         grid_res=360,
-        z_smooth_iters=12,
+        z_smooth_iters=int(z_smooth_iters),
         out_master_uv_obj=analytical_uv_obj,
         logger=logger,
         edge_round_mm=edge_round_mm,

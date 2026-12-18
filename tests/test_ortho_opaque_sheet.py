@@ -53,8 +53,9 @@ def test_presets_paper_vs_cloth():
     paper = apply_preset_config({"multiface": {"x": 1}}, "paper-2side")["multiface"]
     assert paper["thin_match_mode"] == "silhouette" and paper["thin_rim_mode"] == "perimeter"
     assert paper["thin_sheet_thickness_mm"] == 0.3 and paper["x"] == 1
-    embroidery = get_preset("flat-2side")  # "Bức thêu 2 mặt": 2 mm, straight edge (as built before)
-    assert embroidery["label"] == "Bức thêu 2 mặt" and embroidery["sheet_thickness_mm"] == 2.0
+    embroidery = get_preset("flat-2side")  # "Bức thêu 2 mặt": 0.5 mm cloth, straight edge
+    assert embroidery["label"] == "Bức thêu 2 mặt" and embroidery["sheet_thickness_mm"] == 0.5
+    assert embroidery["config"]["multiface"]["thin_sheet_thickness_mm"] == 0.5
     assert "thin_edge_round_mm" not in embroidery["config"]["multiface"]
     cutout = get_preset("embroidery-cutout")
     assert cutout["sheet_thickness_mm"] == 0.8

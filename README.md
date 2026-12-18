@@ -165,7 +165,7 @@ Tool cần `.venv` riêng của nó (chạy `run.bat` của tool 1 lần); lần
 | Loại (preset) | Ví dụ | Thân | Mép |
 |---|---|---|---|
 | `paper-2side` Giấy / thiệp | thiệp, giấy in | 0,3 mm (giấy in 0,1) | cắt thẳng |
-| `flat-2side` **Bức thêu 2 mặt** | bức thêu, khăn thêu, khăn tay | 2,0 mm | cắt thẳng, tô cạnh |
+| `flat-2side` **Bức thêu 2 mặt** | bức thêu, khăn thêu, khăn tay | 0,5 mm | cắt thẳng, tô cạnh |
 | `embroidery-cutout` Hoa thêu cắt rời | hoa/miếng thêu rời | 0,8 mm | mỏng dần, bo tròn (R 2 mm, mép = 0,2 × thân) |
 
 Sửa độ dày / kiểu mép sau khi dựng (Panel: tab Hậu kỳ → "Độ dày tấm 2 mặt", tự điền độ dày đo được):
