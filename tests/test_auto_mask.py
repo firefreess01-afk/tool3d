@@ -84,6 +84,34 @@ def test_generates_missing_masks_beside_photos(tmp_path):
     assert md2 == md and len(calls) == 1
 
 
+@pytest.mark.parametrize("mask_rel", ["obj/mask", "obj/jpg/mat-tren/mask"])
+def test_reuses_complete_masks_in_shared_or_tool_gui_folder(tmp_path, mask_rel):
+    """Masks the user already has (all poses in one X/mask, or the tool GUI layout) -> no new run."""
+    tool = _fake_tool(tmp_path)
+    for s in ("A", "B"):
+        _touch(tmp_path / "obj" / "jpg" / "mat-tren" / f"{s}.jpg")
+        _touch(tmp_path / mask_rel / f"{s}_mask.png")
+    _touch(tmp_path / mask_rel / "Z_mask.png")  # other pose's masks in the same folder are fine
+    calls: list = []
+    md = am.ensure_masks_for_dir(
+        tmp_path / "obj" / "jpg" / "mat-tren", None, _cfg(tool), tmp_path / "work", runner=_fake_runner(calls)
+    )
+    assert md == (tmp_path / mask_rel).resolve() and calls == []
+
+
+def test_incomplete_shared_masks_are_not_reused(tmp_path):
+    tool = _fake_tool(tmp_path)
+    for s in ("A", "B"):
+        _touch(tmp_path / "obj" / "jpg" / "mat-tren" / f"{s}.jpg")
+    _touch(tmp_path / "obj" / "mask" / "A_mask.png")  # B missing
+    calls: list = []
+    md = am.ensure_masks_for_dir(
+        tmp_path / "obj" / "jpg" / "mat-tren", None, _cfg(tool), tmp_path / "work", runner=_fake_runner(calls)
+    )
+    assert md == (tmp_path / "obj" / "mask" / "mat-tren").resolve() and len(calls) == 1
+    assert sorted(p.name for p in (tmp_path / "obj" / "mask").iterdir() if p.is_file()) == ["A_mask.png"]
+
+
 def test_user_mask_dir_is_never_written(tmp_path):
     tool = _fake_tool(tmp_path)
     _touch(tmp_path / "jpg" / "A.jpg")
@@ -95,7 +123,9 @@ def test_user_mask_dir_is_never_written(tmp_path):
     assert sorted(p.name for p in (tmp_path / "my_masks").iterdir()) == ["A_mask.png"]
 
 
-def test_disabled_or_missing_tool_keeps_old_behaviour(tmp_path):
+def test_disabled_or_missing_tool_keeps_old_behaviour(tmp_path, monkeypatch):
+    # machines with the tool bundled in tools/ would otherwise fall back to it
+    monkeypatch.setattr(am, "BUNDLED_TOOL_DIR", tmp_path / "no_bundled_tool")
     _touch(tmp_path / "jpg" / "A.jpg")
     calls: list = []
     off = am.ensure_masks_for_dir(tmp_path / "jpg", None, _cfg(_fake_tool(tmp_path), enabled=False), tmp_path / "w",

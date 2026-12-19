@@ -13,6 +13,8 @@ Where masks go (`auto_mask.location`):
   Falls back to `work` when that place cannot be written.
 - `work`: <work_dir>/auto_masks/<pose_id>
 Masks already there are reused (the tool skips existing files), so a re-run costs nothing.
+Complete mask sets made earlier are also reused from a shared `X/mask` (all poses in one folder)
+and from the tool GUI's own layout `X/jpg/mat-tren/mask` — see `reusable_mask_dirs`.
 """
 
 from __future__ import annotations
@@ -86,6 +88,28 @@ def beside_photos_mask_dir(photos_dir: Path) -> Path:
     if p.parent.name.lower() in PHOTO_DIR_NAMES:
         return p.parent.parent / "mask" / p.name
     return p.parent / "mask" / p.name
+
+
+def reusable_mask_dirs(photos_dir: Path) -> list[Path]:
+    """Places where masks made earlier (by the harness or by hand with the tool) may already be.
+
+    Only reused when they cover every photo of the pose; never written to except the first one.
+      1. beside_photos layout:            X/mask/mat-tren   (what the harness writes)
+      2. one shared folder for all poses: X/mask            (user moved all masks together)
+      3. tool GUI layout, inside photos:  X/jpg/mat-tren/mask
+    """
+    p = Path(photos_dir).resolve()
+    if p.name.lower() in PHOTO_DIR_NAMES:
+        shared = p.parent / "mask"
+    elif p.parent.name.lower() in PHOTO_DIR_NAMES:
+        shared = p.parent.parent / "mask"
+    else:
+        shared = p.parent / "mask"
+    out: list[Path] = []
+    for d in (beside_photos_mask_dir(p), shared, p / "mask"):
+        if d not in out:
+            out.append(d)
+    return out
 
 
 def _writable(d: Path) -> bool:
@@ -200,12 +224,14 @@ def ensure_masks_for_dir(
     if not list_photos(photos_dir):
         return None
 
-    candidates: list[Path] = []
+    candidates: list[Path] = []  # where new masks may be written
     if str(s.get("location", "beside_photos")) == "beside_photos":
         candidates.append(beside_photos_mask_dir(photos_dir))
     candidates.append(Path(work_dir).resolve() / "auto_masks" / label)
 
-    for target in candidates:
+    reuse = reusable_mask_dirs(photos_dir)
+    reuse += [c for c in candidates if c not in reuse]
+    for target in reuse:
         hit, total = mask_coverage(photos_dir, target)
         if total and hit == total:  # partial = interrupted run: regenerate (the tool skips existing masks)
             log(f"[auto-mask] {label}: dùng lại {hit}/{total} mask có sẵn tại {target}")
