@@ -53,6 +53,9 @@ metashape:
   web_glb_target_faces: 200000 # Lightweight web mesh face count (Master OBJ stays 100% original STL!)
   web_glb_texture_size: 4096   # Single-page 4K Diffuse + Normal + AO maps for web GLB
   web_glb_bake_ao: true        # Bake Ambient Occlusion map from full-res STL
+  web_glb_metallic: 0.0        # 0 = vật liệu thường; tấm kim loại trần (lược nhôm) ~0.5
+  web_glb_roughness: null      # null = mặc định (0.96 tấm mỏng, 0.90 còn lại)
+  web_glb_bake_normal: true    # false: bỏ normal map GLB (tấm phẳng kim loại: normal map vẽ răng cưa lên diềm)
 
 cloudcompare:
   executable: "C:\\Program Files\\CloudCompare\\CloudCompare.exe"
@@ -112,9 +115,19 @@ multiface:
   thin_max_evals: 120
   thin_edge_band: 0.20          # Normal dot-product band for thin outer rim feathering
   thin_z_smooth_iters: 12       # làm mượt nếp tấm mỏng (preset vải thêu: 4 = giữ nếp vải)
+  thin_z_clamp_mm: 3.5          # nếp cao/thấp tối đa so với mặt phẳng tấm (quạt xếp nếp: 25)
+  thin_keep_holes_mm2: 0        # giữ lỗ thủng xuyên từ cỡ này trở lên, vd khe nan quạt (0 = lấp hết)
+  thin_grid_res: 360            # số ô lưới theo cạnh dài
+  # THỬ NGHIỆM 2026-12-22 (lược 7330 KL.1448, xem DECISIONS.md): bật qua loại "Tấm cứng mỏng 2 mặt"
+  thin_ortho_size: 768          # cỡ ảnh ortho lấy đường bao + ghép 2 mặt (răng lược ~1 mm cần 2048)
+  thin_outline_refine: false    # tinh chỉnh ghép 2 mặt theo đường bao ở độ phân giải đầy đủ
+  thin_direct_fill: false       # tô texel mặt Metashape bỏ trống (răng lược) thẳng từ ảnh chụp từ trên xuống
+  thin_direct_fill_mode: empty  # empty = chỉ texel trống | all = tô lại cả 2 mặt từ ảnh nét nhất (bỏ cân màu)
   thin_detail_normal: true      # photo-only-thin: vân dệt/chỉ thêu từ lưới Metashape -> normal map GLB
   thin_detail_sigma_mm: 2.0     # chi tiết nhỏ hơn cỡ này vào normal map (lớn hơn = nếp, đã có trong hình)
   thin_detail_strength: 1.0     # độ đậm normal map (1 = đúng độ cao đo được)
+  thin_pattern_orientation_check: true   # thin-2sided: kiểm tra hướng 0/90/180/270° mặt B theo họa tiết xuyên vải
+  thin_pattern_orientation_min_gain: 0.06
   # Mode C (`soft-deformable`: pillows, stuffed bags with straps)
   tps_anchors: 300              # Coarse visible anchors (Stage 2 auto-refines to 2.5x = 750 ruffle-biased anchors)
   tps_max_displacement_ratio: 0.16  # Max deformation cap (16% of object diagonal for floppy ruffles/straps)
@@ -129,9 +142,10 @@ multiface:
   soft_fill_holes_3d: true      # Fill unseen creases / stripped texels from nearby painted surface in 3D
   soft_tall_top_lock: 0.40      # Upright 2-pose object: pose 1 owns everything above 40% height (straps); null = off
   # Photo-only soft (no STL, 2 poses: upright + flipped, e.g. handbags)
-  photo_only_merge: joint       # joint (one-chunk align, recommended) | chunks (Align/Merge Chunks) | rim
+  photo_only_merge: joint       # joint (one-chunk align, recommended) | chunks (Align/Merge Chunks) | rim | cloth-bag (túi vải 2 phom, core/cloth_bag, thử nghiệm)
   photo_only_deform_fuse: true  # per-pose meshes + deformation graph: pose 2 bent onto pose 1, only its base is kept
   photo_only_size_ref: body     # body = longest edge without straps/strings | overall
+  cloth_bag_size_ref: flat_width  # cloth-bag: kích thước nhập vào là nửa chu vi thân = bề ngang trải phẳng (flat_width) | cạnh dài nhất (longest)
   photo_only_base_band_lo: 0.85 # texture hand-over above the base piping (fraction of bottom->seam cut)
   photo_only_base_band_hi: 1.25
   # Photo-only rigid (no STL, 1 continuous pose or N flipped poses; shape does not change when flipped)
@@ -161,6 +175,18 @@ multiface:
   rigid_exposure_harmonize: false  # P3a: 1 gain sáng + cân trắng ±4%/tư thế trước khi dựng texture (ảnh sửa ở work/<pose>/photos_harmonized)
   rigid_mask_edge_calibrate: true  # đo mask co/nở so với mép thật trên ảnh (từng camera) và bù vào M1/P1a — mask AI thường lệch ~1-2 px (core/mask_edge.py)
   rigid_soft_camera_reject: false  # bỏ ảnh mờ/out nét khỏi texture (độ nét đo trong vùng mask), CHỈ khi vùng nó thấy còn >= 2 ảnh nét khác (core/photo_sharpness.py)
+  # THỬ NGHIỆM 2026-12-21 (DECISIONS.md): 1 buổi chụp chính + buổi khác chỉ lấp vùng buổi chính không thấy
+  # (vd đáy gùi). Tránh trộn 2 buổi lệch vài px trên cùng 1 mặt (làm mờ vân). Giá trị: pose id (pose_2)
+  # hoặc tên thư mục ảnh (mat-tren); "" = tắt, trộn tất cả như cũ (core/rigid_primary_fill.py).
+  rigid_primary_pose: ""
+  rigid_primary_fill_feather_mm: 8
+  rigid_primary_fill_min_island_mm2: 400
+  rigid_unseen_fix: true           # (chỉ khi có rigid_primary_pose) mặt không ảnh nào thấy rõ (mặt dưới dây quai, khe): lấy vân mặt đối diện xuyên độ dày, không thì nhân bản vân bề mặt gần nhất trong 3D (core/rigid_unseen_fix.py)
+  rigid_unseen_trusted_px_per_mm: 3.0
+  rigid_unseen_mirror_max_mm: 8
+  rigid_unseen_clone_max_mm: 40
+  rigid_primary_fill_colour_max_gain: 1.0  # 1.0 = không cân sáng phần lấp (dải nối hay nằm chỗ khuất sáng, cân theo đó làm đáy tối/xỉn; gùi 1108: 1.0 đẹp nhất); >1 cho phép cân ±(gain-1)
+  rigid_primary_fill_min_island_frac: 0.15  # bỏ mảng lấp < 15% mảng lớn nhất (vd mặt dưới dây quai rời, ở buổi kia nằm chỗ khác)
   rigid_soft_camera_ratio: 0.5     # mờ = độ nét < 0.5 x trung vị
   rigid_soft_camera_min_sharp_views: 2
   rigid_consistency_report: true   # P0: ghi work/multipose_consistency.json (M1 lệch viền px, M2 lệch họa tiết mm, M3 ΔE)

@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Force $dst | Out-Null
 
 Write-Host '[1/3] Copy code harness (bo .venv, output, work, cache)...'
 $xd = @('.venv', '__pycache__', '.pytest_cache', 'work', 'output', 'testdata', 'packs', '_supervisor_runs', '.git')
-$xf = @('*.pyc', '*.log', '*.zip', '*.blend', '*.blend1', '*.psx', 'batch_summary.*', 'setup_log.txt')
+$xf = @('*.pyc', '*.log', '*.zip', '*.blend', '*.blend1', '*.psx', 'batch_summary.*', 'setup_log.txt', 'config.local.yaml', '.gpu_checked')
 if ($NoSecrets) { $xf += @('.env', '.qa_agent_config.json') }
 robocopy $Root $dst /E /XD $xd output_* *.files /XF $xf /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy loi (ma $LASTEXITCODE)" }

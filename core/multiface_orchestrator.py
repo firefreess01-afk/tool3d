@@ -1219,6 +1219,41 @@ def run_multiface_pipeline(
                     num_inplane_angles=int(mf_cfg.get("thin_sweep_angles", 24)),
                     logger=logger,
                 )
+                if idx == 1 and pose_results and bool(mf_cfg.get("thin_pattern_orientation_check", True)):
+                    try:
+                        from core.silhouette_qa import audit_all_cameras_iou
+                        from core.thin_pattern_sync import verify_thin_back_orientation_by_pattern
+
+                        T1 = np.load(str(pose_results[0]["T_ms_to_stl_path"]))
+                        T2 = np.load(str(t_ms_to_stl_path))
+                        T2_checked, ori_info = verify_thin_back_orientation_by_pattern(
+                            stl_pts=stl_pts,
+                            cameras_a=pose_results[0]["cameras_json"],
+                            T_a=T1,
+                            cameras_b=p_cams,
+                            T_b=T2,
+                            thin_axis=thin_axis,
+                            min_ncc_gain=float(mf_cfg.get("thin_pattern_orientation_min_gain", 0.06)),
+                            logger=logger,
+                        )
+                        reg_m["thin_pattern_orientation"] = ori_info
+                        if ori_info.get("applied"):
+                            np.save(str(t_ms_to_stl_path), T2_checked)
+                            np.save(str(p_work / "T_total.npy"), np.linalg.inv(T2_checked))
+                            audit_new = audit_all_cameras_iou(
+                                stl_pts=stl_pts,
+                                cameras_json_path=p_cams,
+                                T_ms_to_stl=T2_checked,
+                                min_camera_iou=float(config.get("registration", {}).get("min_camera_iou", 0.76)),
+                                render_scale=0.15,
+                                logger=logger,
+                            )
+                            (p_work / "camera_iou.json").write_text(
+                                json.dumps(audit_new, indent=2, ensure_ascii=False), encoding="utf-8"
+                            )
+                            reg_m["silhouette_audit"] = audit_new
+                    except Exception as exc_ori:
+                        logger.warning("Thin-2sided pattern orientation check skipped: %s", exc_ori)
             else:
                 reg_m = register_stl_to_tie_points(
                     stl_path=stl_path,
@@ -1337,6 +1372,14 @@ def run_multiface_pipeline(
                     "photo_map": pr.get("photo_map") or {},
                 }
             )
+        from core.rigid_primary_fill import resolve_primary_pose
+
+        primary_pose = resolve_primary_pose(
+            mf_cfg.get("rigid_primary_pose", ""),
+            pose_results,
+            {str(ps.get("pose_id")): str(ps.get("photos_dir", "")) for ps in poses_spec},
+        )
+        fill_obj_path = work_dir / "primary_fill" / f"{final_obj_path.stem}_fill.obj"
         manifest_path = work_dir / "poses_manifest.json"
         manifest_path.write_text(
             json.dumps(
@@ -1344,6 +1387,7 @@ def run_multiface_pipeline(
                     "stl_bbox_min": orig_metrics["orig_bbox_min"],
                     "stl_bbox_max": orig_metrics["orig_bbox_max"],
                     "poses": manifest_poses,
+                    "primary_fill": {"primary": primary_pose, "fill_obj": str(fill_obj_path)} if primary_pose else None,
                 },
                 indent=2,
             ),
@@ -1365,7 +1409,7 @@ def run_multiface_pipeline(
         ]
         if not bool(ms_cfg.get("fill_holes", False)):
             args.append("--no-fill-holes")
-        if bool(ms_cfg.get("export_glb", True)):
+        if bool(ms_cfg.get("export_glb", True)) and not primary_pose:
             args.extend(
                 [
                     "--out-glb", str(final_glb_path),
@@ -1384,10 +1428,36 @@ def run_multiface_pipeline(
             logger=logger,
         )
         tex_metrics = json.loads(m_out.read_text(encoding="utf-8"))
+        if primary_pose:
+            from core.rigid_primary_fill import run_primary_fill_stage
+
+            tex_metrics["primary_fill"] = run_primary_fill_stage(
+                stl_path, manifest_poses, pose_results, primary_pose, final_obj_path, fill_obj_path, work_dir, config, logger
+            )
         if (not bool(ms_cfg.get("fill_holes", False))) and bool(ms_cfg.get("fill_unseen_dominant_color", True)):
             tex_metrics["dominant_fill_stats"] = fill_unseen_texture_pages(
                 [Path(p) for p in tex_metrics.get("texture_files", [])], logger=logger
             )
+        if primary_pose and bool(ms_cfg.get("export_glb", True)):
+            # GLB after compositing (the Metashape run skipped it): same bake as the multi-page path below.
+            glb_m_out = work_dir / "web_glb_metrics.json"
+            _run_metashape_script(
+                metashape_exe=metashape_exe,
+                script_path=MS_SCRIPTS_DIR / "ms_multiface_texture.py",
+                script_args=[
+                    "--mode", "export-web-glb-from-obj",
+                    "--project", str(work_dir / "web_glb_export.psx"),
+                    "--stl", str(final_obj_path),
+                    "--out-glb", str(final_glb_path),
+                    "--metrics-out", str(glb_m_out),
+                    "--web-glb-faces", str(ms_cfg.get("web_glb_target_faces", 200000)),
+                    "--web-glb-tex-size", str(ms_cfg.get("web_glb_texture_size", 4096)),
+                ]
+                + (["--no-web-glb-ao"] if not bool(ms_cfg.get("web_glb_bake_ao", True)) else []),
+                timeout_seconds=ms_timeout,
+                logger=logger,
+            )
+            tex_metrics["web_glb_info"] = json.loads(glb_m_out.read_text(encoding="utf-8")).get("web_glb_info")
 
     else:
         # Shared-UV projection per pose + multi-pose UV blending

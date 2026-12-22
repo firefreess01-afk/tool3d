@@ -169,6 +169,8 @@ def export_web_pbr_glb_universal(
     bake_ao: bool = True,
     roughness: float = 0.90,
     specular_ior: float = 0.12,
+    metallic: float = 0.0,
+    bake_normal: bool = True,
     logger: logging.Logger | None = None,
 ) -> dict[str, Any]:
     """Build lightweight Web PBR `.glb` (meters, Y-Up, Diffuse + Normal + AO) via Blender 5.x.
@@ -204,11 +206,15 @@ def export_web_pbr_glb_universal(
             str(float(roughness)),
             "--specular-ior",
             str(float(specular_ior)),
+            "--metallic",
+            str(float(metallic)),
             "--metrics-out",
             str(metrics_path),
         ]
         if not bake_ao:
             cmd.append("--no-ao")
+        if not bake_normal:
+            cmd.append("--no-normal")
 
         if logger:
             logger.info(

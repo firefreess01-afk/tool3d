@@ -13,6 +13,7 @@ from core.thin_pattern_sync import (
     estimate_offset_field,
     select_sharp_texture_cameras,
     sync_two_sided_patterns,
+    verify_thin_back_orientation_by_pattern,
 )
 
 PX_MM = 5.0  # pattern raster resolution (px/mm), covers [-120, 120] mm
@@ -148,3 +149,48 @@ def test_sync_two_sided_patterns_meets_in_the_middle(tmp_path: Path):
     assert np.allclose(da[:2], -db[:2], atol=0.05)
     assert abs(da[2]) < 1e-9 and abs(db[2]) < 1e-9
     assert np.allclose(da[:2] / np.linalg.norm(da[:2]), np.array(d_true) / np.hypot(*d_true), atol=0.1)
+
+
+def test_verify_thin_back_orientation_fixes_180_and_keeps_0(tmp_path: Path):
+    """Asymmetric pattern on a square sheet: flipped 180 deg back face must be detected and fixed;
+    already-correct 0 deg back face must stay at 0 deg."""
+    n = int(240 * PX_MM)
+    yy, xx = np.mgrid[0:n, 0:n] / PX_MM - 120.0
+    # Strongly asymmetric corner emblem (like 9185D-2117 / 9352D-2127)
+    pat = np.full((n, n), 200.0, dtype=np.float64)
+    pat[(xx > 20) & (xx < 70) & (yy > 15) & (yy < 65)] = 60.0
+    pat[(xx > 30) & (xx < 55) & (yy > 25) & (yy < 45)] = 210.0
+    pat[(xx > -65) & (xx < -45) & (yy > -20) & (yy < 35)] = 90.0
+
+    sensor = {"width": 2000, "height": 2000, "f": 4800.0, "cx": 0.0, "cy": 0.0}
+    paths = {}
+    for pid, z, surf in (("a", 600.0, 1.5), ("b", -600.0, -1.5)):
+        photo = tmp_path / f"{pid}.png"
+        cam = _camera(pid, z, photo)
+        # Simulate inverted background color on back face (like 9352D-2127 orange vs white)
+        img = _render(pat if pid == "a" else (255.0 - pat), cam, sensor, surf)
+        Image.fromarray(img).save(photo)
+        cj = tmp_path / f"cams_{pid}.json"
+        cj.write_text(json.dumps({"sensors": {"0": sensor}, "cameras": [cam]}), encoding="utf-8")
+        paths[pid] = cj
+
+    gy, gx = np.mgrid[-100:100.5:2.0, -100:100.5:2.0]
+    top = np.stack([gx.ravel(), gy.ravel(), np.full(gx.size, 1.5)], axis=1)
+    pts = np.vstack([top, top * [1, 1, -1]])
+    axis = np.array([0.0, 0.0, 1.0])
+
+    # 1) Already aligned -> must keep 0 deg
+    T_ok, info_ok = verify_thin_back_orientation_by_pattern(
+        pts, paths["a"], np.eye(4), paths["b"], np.eye(4), axis, refine_on_flip=False
+    )
+    assert info_ok["applied"] is False, info_ok
+    assert info_ok["chosen_deg"] == 0
+
+    # 2) Deliberately rotate pose_2 by 180 deg around Z -> must detect & rotate back 180 deg!
+    T_flip180 = np.diag([-1.0, -1.0, 1.0, 1.0])
+    T_fixed, info_fix = verify_thin_back_orientation_by_pattern(
+        pts, paths["a"], np.eye(4), paths["b"], T_flip180, axis, refine_on_flip=False
+    )
+    assert info_fix["applied"] is True, info_fix
+    assert info_fix["chosen_deg"] == 180
+    assert np.allclose(T_fixed[:3, :3], np.eye(3), atol=1e-6)

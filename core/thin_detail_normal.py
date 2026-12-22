@@ -1,6 +1,6 @@
 """Surface-detail normal map for photo-only thin sheets (embroidery, cloth).
 
-The thin-sheet master (`ortho_stitch_matcher.build_clean_heightfield_thin_sheet`) is a clean,
+The thin-sheet master (`thin_heightfield.build_clean_heightfield_thin_sheet`) is a clean,
 smoothed heightfield: right for the archive geometry, but it carries none of the fabric weave,
 small creases or raised stitches, so the web GLB looks like a smooth plastic plate. Metashape's
 per-pose half meshes DO carry that relief. This module:

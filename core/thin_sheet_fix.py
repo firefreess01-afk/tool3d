@@ -124,11 +124,13 @@ def raster_faces(VT: np.ndarray, FT: np.ndarray, sel: np.ndarray, w: int, h: int
 
 
 def clean_outline_bleed(tex: np.ndarray, face_mask: np.ndarray, outer_px: int = 80,
-                        max_sat: float = 0.18, edge_px: int = 40, ds: int = 2) -> np.ndarray:
+                        max_sat: float = 0.18, edge_px: int = 40, ds: int = 2,
+                        hue_dist: float = 0.0) -> np.ndarray:
     """Replace background bleed along the face outline with the nearest clean face colour further
     inside: every texel in the outermost `edge_px` (smeared, stretched edge texels), plus neutral-grey
-    texels (`sat < max_sat`) out to `outer_px`."""
-    from scipy.ndimage import distance_transform_edt
+    texels (`sat < max_sat`) out to `outer_px`. `hue_dist` > 0 also takes texels whose brightness-free
+    colour is that far from the face just inside `outer_px` (dark markers); shaded folds keep their hue."""
+    from scipy.ndimage import binary_fill_holes, distance_transform_edt
 
     h, w = face_mask.shape
     hs, ws = h // ds, w // ds
@@ -138,6 +140,17 @@ def clean_outline_bleed(tex: np.ndarray, face_mask: np.ndarray, outer_px: int = 
     mx, mn = small.max(-1), small.min(-1)
     sat = (mx - mn) / np.maximum(mx, 1.0)
     bleed = fm & (((depth <= outer_px / ds) & (sat < max_sat)) | (depth <= edge_px / ds))
+    if hue_dist > 0:
+        # Outer outline only: trims around see-through holes (fan lace) really do change colour.
+        near_outer = distance_transform_edt(binary_fill_holes(fm)) <= outer_px / ds
+        inner = fm & (depth > outer_px / ds)
+        if inner.any():
+            far, (jy, jx) = distance_transform_edt(~inner, return_indices=True)
+            soft = np.stack([gaussian_filter(small[..., c], 1.5) for c in range(3)], -1) + 1.0
+            chroma = soft / soft.sum(-1, keepdims=True)
+            off = np.linalg.norm(chroma - chroma[jy, jx], axis=-1) > hue_dist
+            # far: thin parts (ribs) have no inside of their own, so nothing to compare with
+            bleed |= fm & near_outer & ~inner & off & (far <= 1.3 * outer_px / ds)
     bleed = binary_dilation(bleed, iterations=1) & fm & (depth <= outer_px / ds + 1)
     if not bleed.any():
         return tex
@@ -153,14 +166,15 @@ def clean_outline_bleed(tex: np.ndarray, face_mask: np.ndarray, outer_px: int = 
 
 
 def _perimeter_fill(tex: np.ndarray, face_mask: np.ndarray, rim_mask: np.ndarray,
-                    skip_px: int = 4, band_px: int = 40, ds: int = 4) -> np.ndarray:
+                    skip_px: int = 4, band_px: int = 40, ds: int = 4,
+                    clean: dict[str, Any] | None = None) -> np.ndarray:
     """Colour each rim texel from the nearest face texel in a band just inside the face outline
     (skipping the outermost `skip_px`, where background bleed sits). Runs at 1/`ds` resolution."""
     from scipy.ndimage import distance_transform_edt
 
     h, w = face_mask.shape
     hs, ws = h // ds, w // ds
-    tex = clean_outline_bleed(tex, face_mask)
+    tex = clean_outline_bleed(tex, face_mask, **(clean or {}))
     small = np.asarray(Image.fromarray(tex[..., :3]).resize((ws, hs), Image.Resampling.BOX), np.float32)
     fm = np.asarray(Image.fromarray(face_mask.astype(np.uint8) * 255).resize((ws, hs), Image.Resampling.NEAREST)) > 127
     depth = distance_transform_edt(fm)
@@ -174,23 +188,96 @@ def _perimeter_fill(tex: np.ndarray, face_mask: np.ndarray, rim_mask: np.ndarray
     return out
 
 
+def _metal_rim_fill(tex: np.ndarray, face_mask: np.ndarray, rim_mask: np.ndarray,
+                    skip_px: int = 8, band_px: int = 60, ds: int = 4, smooth_px: float = 96.0,
+                    lift: float = 1.06, desat: float = 0.35, grain: float = 0.8, grain_clip: float = 12.0,
+                    line_energy: float = 7.0,
+                    clean: dict[str, Any] | None = None) -> np.ndarray:
+    """Rim colour for bare-metal plates (multiface.thin_rim_mode = "metal").
+
+    "perimeter" copies the nearest outline texel across the whole wall: every detail of the face
+    edge becomes a streak running through the thickness, which reads as moulded plastic. Here the
+    wall gets (1) a base colour averaged over the face band and smoothed along the perimeter
+    (`smooth_px`), slightly desaturated and lifted like a filed metal edge, plus (2) fine grain: the
+    face texture's high-pass mirrored across the outline, so scratches vary over the wall as well
+    (strong lines such as an engraved border are left out of the grain: `line_energy`).
+    """
+    from scipy.ndimage import distance_transform_edt
+
+    h, w = face_mask.shape
+    tex = clean_outline_bleed(tex, face_mask, **(clean or {}))
+    rgb = tex[..., :3].astype(np.float32)
+    # (1) base colour, low frequency only
+    hs, ws = h // ds, w // ds
+    small = np.asarray(Image.fromarray(tex[..., :3]).resize((ws, hs), Image.Resampling.BOX), np.float32)
+    fm = np.asarray(Image.fromarray(face_mask.astype(np.uint8) * 255).resize((ws, hs), Image.Resampling.NEAREST)) > 127
+    depth = distance_transform_edt(fm)
+    band = ((depth > skip_px / ds) & (depth <= band_px / ds)).astype(np.float32)
+    sig = max(smooth_px / ds, 1.0)
+    den = gaussian_filter(band, sig)
+    mean = np.stack([gaussian_filter(small[..., c] * band, sig) for c in range(3)], -1) / np.maximum(den, 1e-6)[..., None]
+    _, (iy, ix) = distance_transform_edt(band <= 0, return_indices=True)
+    base_s = mean[iy, ix]
+    base = np.stack([np.asarray(Image.fromarray(base_s[..., c]).resize((w, h), Image.Resampling.BILINEAR)) for c in range(3)], -1)
+    lum = (0.299 * base[..., 0] + 0.587 * base[..., 1] + 0.114 * base[..., 2])[..., None]
+    base = (lum + (base - lum) * (1.0 - desat)) * lift
+    out = tex.copy()
+    ys, xs = np.nonzero(rim_mask)
+    if len(ys) == 0:
+        return out
+    col = base[ys, xs]
+    # (2) grain: face high-pass mirrored across the outline (crop around the rim keeps the EDT small)
+    if grain > 0:
+        pad = band_px + 4
+        y0, y1 = max(0, ys.min() - pad), min(h, ys.max() + pad + 1)
+        x0, x1 = max(0, xs.min() - pad), min(w, xs.max() + pad + 1)
+        fmc = face_mask[y0:y1, x0:x1]
+        g = 0.299 * rgb[y0:y1, x0:x1, 0] + 0.587 * rgb[y0:y1, x0:x1, 1] + 0.114 * rgb[y0:y1, x0:x1, 2]
+        wf = gaussian_filter(fmc.astype(np.float32), 3.0)
+        hp = (g - gaussian_filter(g * fmc, 3.0) / np.maximum(wf, 1e-6)) * fmc
+        # keep fine scratches only: engraved lines / stains near the outline would be mirrored onto
+        # the wall as a copy of the border pattern (comb: zig-zag engraving along the edge)
+        hp *= gaussian_filter(np.abs(hp), 4.0) < line_energy
+        _, (qy, qx) = distance_transform_edt(~fmc, return_indices=True)
+        py, px = ys - y0, xs - x0
+        qy, qx = qy[py, px], qx[py, px]
+        dy, dx = (qy - py).astype(np.float32), (qx - px).astype(np.float32)
+        nrm = np.maximum(np.hypot(dy, dx), 1e-6)
+        my = np.clip(np.round(qy + dy + dy / nrm * skip_px), 0, y1 - y0 - 1).astype(int)
+        mx = np.clip(np.round(qx + dx + dx / nrm * skip_px), 0, x1 - x0 - 1).astype(int)
+        col = col + grain * np.clip(hp[my, mx] * fmc[my, mx], -grain_clip, grain_clip)[:, None]
+    out[ys, xs, :3] = np.clip(col, 0, 255).astype(np.uint8)
+    return out
+
+
 def recolor_rim(
     tex: np.ndarray, VT: np.ndarray, FV: np.ndarray, FT: np.ndarray, n: int,
     dist_thresh: float = 55.0, seed: int = 0, mode: str = "perimeter",
+    clean: dict[str, Any] | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Make the rim (edge wall) colour consistent.
 
     mode="perimeter": every rim texel takes the colour of the nearest face texel just inside the
     outline (the paper border seen on the faces), so all edges match and local stains carry over.
+    mode="bleed": same, but on the faces only off-colour texels (white table, black markers) close to
+    the outline are replaced, so lace, hems and stitches at the edge stay (fans, coloured cloth).
+    mode="metal": smooth perimeter base colour + mirrored face grain (bare metal plates, see
+    `_metal_rim_fill`); "perimeter" streaks read as plastic on a comb.
     mode="outliers": only rim texels far from the rim's dominant colour are repainted with it.
+    `clean`: overrides for `clean_outline_bleed` (multiface.thin_rim_clean). The defaults clean an
+    80 px band of grey texels (paper on a white table); grey metal with 1 mm comb teeth needs ~4 px.
     """
     h, w = tex.shape[:2]
     rim = rim_faces(FV, n)
     face_mask = raster_faces(VT, FT, ~rim, w, h)
     rim_mask = raster_faces(VT, FT, rim, w, h)
-    rim_mask = binary_dilation(rim_mask, iterations=3) & ~face_mask  # include gutter, never the faces
-    if mode == "perimeter":
-        out = _perimeter_fill(tex, face_mask, rim_mask)
+    # include gutter, never the faces; "metal" paints a wider margin: the web GLB bake samples a few
+    # texels past the rim strip, and the streaky Metashape padding there showed as a saw-tooth on the wall
+    rim_mask = binary_dilation(rim_mask, iterations=12 if mode == "metal" else 3) & ~face_mask
+    if mode in ("perimeter", "bleed", "metal"):
+        base = {"max_sat": 0.10, "edge_px": 6, "hue_dist": 0.12} if mode == "bleed" else {}
+        fill = _metal_rim_fill if mode == "metal" else _perimeter_fill
+        out = fill(tex, face_mask, rim_mask, clean={**base, **(clean or {})})
         cols = out[..., :3][rim_mask].astype(np.float32)
         return out, {
             "mode": mode,
@@ -227,7 +314,8 @@ def recolor_rim(
     }
 
 
-def recolor_rim_file(obj_path: Path, png_path: Path, mode: str = "perimeter") -> dict[str, Any]:
+def recolor_rim_file(obj_path: Path, png_path: Path, mode: str = "perimeter",
+                     clean: dict[str, Any] | None = None) -> dict[str, Any]:
     """Recolour the rim of one texture page in place (pipeline hook). Skips non-sheet OBJs."""
     _, V, VT, FV, FT = read_obj(Path(obj_path))
     if not sheet_pairs_ok(V):
@@ -235,7 +323,7 @@ def recolor_rim_file(obj_path: Path, png_path: Path, mode: str = "perimeter") ->
     tex = np.asarray(Image.open(png_path).convert("RGBA"))
     if FT.min() < 0:
         return {"applied": False, "reason": "OBJ without UVs"}
-    new, info = recolor_rim(tex, VT, FV, FT, len(V) // 2, mode=mode)
+    new, info = recolor_rim(tex, VT, FV, FT, len(V) // 2, mode=mode, clean=clean)
     Image.fromarray(new, "RGBA").save(png_path)
     return {"applied": True, **info}
 
@@ -274,7 +362,7 @@ def _rim_already_done(out_dir: Path) -> bool:
         import yaml
 
         mf = (yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}).get("multiface", {}) or {}
-        return str(mf.get("thin_rim_mode", "")).lower() in ("perimeter", "outliers")
+        return str(mf.get("thin_rim_mode", "")).lower() in ("perimeter", "bleed", "metal", "outliers")
     except Exception:
         return False
 

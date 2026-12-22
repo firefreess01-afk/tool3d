@@ -15,6 +15,7 @@ Hệ thống tự động hóa bắn màu texture photogrammetry theo kiến tr�
 | 2 | `2.mask_tach_nen_anh.bat` | **Mask** | Tạo mask tay cho ảnh. Bỏ qua được: bước 3 tự tạo mask còn thiếu |
 | 3 | `3.render_dung_3d.bat` | **Render** | Mở Control Panel (http://127.0.0.1:8765), dựng 3D bằng Metashape + Blender |
 | 4 | `4.render_xuat_lai_sau_blender.bat` | **Render** | Sau khi chỉnh tay `*_polish.blend` trong Blender: xuất lại GLB/OBJ/PNG |
+| 5 | `5.sao_luu_du_an.bat` | **Backup** | Xuất backup gọn các thư mục `output_*` sang Google Drive / ổ ngoài (~95% nhẹ hơn) |
 | 9 | `9.dong_bo_giua_cac_may.bat` | Phát triển | 1 = đến máy này (pull) · 2 = rời máy (commit + push) |
 
 Ít dùng, nằm trong `tien_ich\`: `chon_app_de_cai.bat` (tick từng app để cài/sửa),
@@ -203,6 +204,21 @@ Output trông 7–10 GB vì ảnh được hardlink 3 lần (`jpg/`, `work/auto_
 Gửi người khác xem: dùng file `*_textured.glb` (tự chứa màu). OBJ cần kèm `.mtl` + ảnh và phải đồng bộ xong mới có màu.
 
 ---
+
+### 11. Túi vải chụp 2 phom, ghép đáy (không STL) — thử nghiệm
+Panel (`3.render_dung_3d.bat`) → chọn thư mục hiện vật → Loại hiện vật: **Túi vải 2 phom (ghép đáy)** →
+nhập **bề ngang túi khi trải phẳng (mm)** → chạy. Túi có hông (đáy hộp): nhập bề ngang + bề dày hông, tức nửa chu vi
+thân; nhập mỗi bề ngang thì model nhỏ hơn thật.
+
+- Thư mục: `jpg/mat-tren` (túi đứng, miệng mở) + `jpg/mat-duoi` (lật úp, thấy đáy), mask cho cả 2 mặt
+  (thiếu thì tool tự tạo như các chế độ khác).
+- Khi chụp: thấy rõ mặt bàn quanh túi; nhiều ảnh thấp ngang chân túi ở **cả 2 phom** (đáy được nối theo
+  hoạ tiết vải vùng này); vài ảnh từ trên xuống vào lòng túi. Vải trơn: cần vài mốc gần đáy
+  (vết bẩn, miếng vá, đường may) thấy được ở cả 2 phom, và xem kỹ cảnh báo.
+- Đầu ra: `*_textured.obj` (mm), `*.glb`, `qa_so_sanh_anh_goc.png` (ảnh chụp cạnh model). Chỗ cần xem lại nằm ở
+  `quality_warnings` trong `report.json` và dòng `[CẦN XEM]` cuối log.
+- Đồ lót trong túi (bìa, cuộn) bị bỏ khỏi model; chỗ lòng túi bị che lấy màu mặt ngoài của cùng mảng vải.
+- Dùng cạnh dài nhất thay cho bề ngang trải phẳng: `multiface.cloth_bag_size_ref: longest`.
 
 ## Kiểm thử tự động
 ```powershell

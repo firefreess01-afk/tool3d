@@ -1,5 +1,59 @@
 # DECISIONS — quyết định quan trọng (mới nhất ở trên, vài dòng mỗi mục)
 
+## 2026-12-22 — Loại hiện vật "Tấm cứng mỏng 2 mặt" (`plate-2side`, photo-only-thin) — THỬ NGHIỆM
+- **Chọn:** lược nhôm 7330 KL.1448 (160 mm, răng 1,3 mm, khe 1,5 mm) chạy photo-only-thin với 4 khóa mới, mặc định tắt / như cũ:
+  `thin_ortho_size` (đường bao 2048 px thay 768), `thin_outline_refine` (`core/outline_refine.py`: ghép 2 mặt theo đường bao ở độ phân giải đầy đủ, góc/tỉ lệ liên tục),
+  `thin_rim_clean` (dải làm sạch mép 4 px; mặc định cho giấy tô lại 80 px texel xám → xóa sạch răng kim loại),
+  `thin_direct_fill` (`core/thin_direct_fill.py`: texel mặt Metashape bỏ trống được tô thẳng từ 4 ảnh chụp từ trên xuống nét nhất).
+  Pipeline tấm mỏng nay cũng đọc `metashape.ghosting_filter`. "Lược" chuyển khỏi loại "Nhiều chi tiết nhỏ / đan".
+- **Vì sao:** r1 (cấu hình giấy) ra răng sọc: Metashape để trống cả hàng răng mặt B dù chiếu trúng mask 98,8 % (tắt ghosting filter không đỡ),
+  còn bước tô mép xóa phần còn lại. r5 có đủ 45 răng mang màu ảnh thật 2 mặt.
+- **Bổ sung r6 (cùng ngày):** tô bổ sung không lấy trung bình 4 ảnh nữa (ảnh lệch 1–3 px làm răng mặt B mất ~80% chi tiết) mà lấy
+  ảnh nét nhất thấy texel, ảnh kém hơn chỉ lấp chỗ thiếu (thay hẳn cách cũ). Khóa mới `thin_direct_fill_mode: all` tô lại cả 2 mặt từ ảnh
+  (Metashape mosaic hay chọn ảnh xa: chữ khắc nét 43 so với 59 của ảnh tốt nhất) và bỏ cân màu (đã là màu ảnh; cân p15/p50 làm lược tối 119→115).
+  `thin_rim_mode: metal` (`_metal_rim_fill`): diềm = màu dải mép làm mượt theo chu vi + hạt xước mặt phản chiếu qua đường bao, thay vì
+  chép mép thành sọc xuyên chiều dày (trông như nhựa). `metashape.web_glb_metallic/roughness` cho vật liệu GLB (preset: 0 / 0,75 — xem dòng dưới).
+  `metashape.web_glb_bake_normal: false` (preset): normal map nướng từ master vẽ răng cưa lên thành diềm mỏng, lộ rõ khi vật liệu bóng;
+  lưới tấm phẳng mượt nên normal map không thêm chi tiết.
+  Đổi vật liệu cùng ngày: 0,5/0,5 bị loang trắng-xanh trên trình xem Google (phản chiếu ảnh môi trường của viewer). Chốt kim loại 0 /
+  nhám 0,75 cho nghiệm thu bảo tàng: màu ảnh đã chứa độ bóng thật, viewer nào cũng ra cùng màu, giá trị trung gian không có nghĩa vật lý.
+  Bản 0,2/0,6 chỉ để trình bày (tạo tay, không thành tùy chọn preset).
+- **Xét lại trước 2027-02-15:** bật mặc định cho photo-only-thin nếu không làm xấu ≥ 2 bức thêu / giấy cũ; không thì giữ riêng cho loại này.
+
+## 2026-12-21 — `rigid-multiface`: 1 buổi chụp chính + buổi khác chỉ lấp phần thiếu (`multiface.rigid_primary_pose`) — THỬ NGHIỆM
+- **Chọn:** khi đặt `rigid_primary_pose` (pose id hoặc tên thư mục ảnh, vd `mat-tren`), Metashape tô texture 2 lượt trên cùng UV: chỉ camera buổi chính, rồi chỉ camera buổi khác. `core/rigid_primary_fill.py` đo trên STL vùng buổi chính nhìn yếu (< 2 ảnh tốt hoặc kém hẳn buổi kia), bỏ mảng nhỏ (< 400 mm² hoặc < 15% mảng lớn nhất, vd mặt dưới dây quai rời), lấp vùng đó từ lượt 2 (tần số thấp chuyển dần 8 mm, chi tiết lấy nguyên 1 nguồn, cân màu theo dải nối). Mặc định `""` = trộn mọi camera như cũ.
+- **Vì sao:** gùi 1108-M.953: sau khi P1a khớp buổi `mat-tren` tốt hơn (7,4→3,7 px), Metashape trộn 2 buổi còn lệch ~0,5 mm trên cùng mặt → vân đan mờ hơn r1 ~15%. `mat-tren` phủ tốt 92,7% bề mặt, chỉ thiếu đáy (`mat-day` thấy đáy 8,2 px/mm).
+- **Kèm (2026-12-22) `rigid_unseen_fix`** (`core/rigid_unseen_fix.py`, chỉ chạy khi có buổi chính): mặt không ảnh nào thấy rõ (mặt dưới dây quai, khe đáy) → lấy vân mặt đối diện xuyên độ dày (dây ~2 mm, 2 mặt bện giống nhau), không được thì nhân bản vân bề mặt gần nhất trong 3D. Đây là texture suy ra, không phải ảnh chụp — ghi chú khi nghiệm thu. Cân màu phần lấp chỉ theo độ sáng (bản đầu cân cả độ tương phản làm khung đáy xỉn).
+- **Xét lại trước 2027-02-15:** bật mặc định nếu thắng trên ≥ 3 hiện vật rigid-multiface (độ chi tiết cận cảnh không giảm, không lộ đường nối); không thì xóa.
+
+## 2026-12-21 — Sửa lỗi cắt mảng `chunk.cameras[before_n:]` khi gộp tư thế `rigid-multiface`
+- **Chọn:** Trong `metashape_scripts/ms_multiface_texture.py` (mode `rigid-multiface`), xác định camera mới thêm bằng `existing_keys = {c.key for c in chunk.cameras}` → `[c for c in chunk.cameras if c.key not in existing_keys]` thay vì `chunk.cameras[before_n:]`.
+- **Vì sao:** Metashape sắp xếp lại `chunk.cameras` theo thứ tự chữ cái khi gọi `addPhotos()`. Trên hiện vật gùi `1108-M.953`, ảnh `pose_2` (`DSC01419..`) đứng trước `pose_1` (`DSC05798..`), nên `chunk.cameras[221:]` cắt nhầm vào 160 camera cuối của `pose_1` và tắt hết chúng trong khi bỏ trống toàn bộ 160 camera `pose_2` (khiến lòng gùi & hộc đáy đen kịt). Dùng `c.key` miễn nhiễm hoàn toàn với thứ tự tên file.
+
+## 2026-12-21 — Khóa hướng 0°/90°/180°/270° mặt B cho `thin-2sided` + tự đọc `kt.txt`
+- **Chọn:** (1) `core/thin_pattern_sync.py` thêm `verify_thin_back_orientation_by_pattern` (gọi sau khi đăng ký `pose_2` trong `multiface_orchestrator.py`, cờ `multiface.thin_pattern_orientation_check`, mặc định bật): so tương quan biên họa tiết xuyên vải (`_edge_map` + FFT peak NCC trong ±8 mm) giữa mặt A và mặt B ở 0°/180° (thêm 90°/270° khi gần vuông `< 1.25`), kèm chốt bảo vệ silhouette IoU; áp xoay + tinh chỉnh 4 bậc khi `NCC >= 0.12` và tăng `>= 0.06`. (2) `core/batch_manager.py` thêm `read_size_mm_from_kt_txt` tự điền kích thước từ `kt.txt` vào cả tab Dựng 3D và tab Hàng loạt.
+- **Vì sao:** Lô 12 hiện vật mỏng 2 mặt (`20-12`) có 2 bức thêu đối xứng chữ nhật/gần vuông (`9352D-2127` nền cam/trắng và `9185D-2117` khăn trắng góc thêu) bị xoay ngược mặt B 180° khi chỉ khớp đường bao. Kiểm trên 5 bức thêu thật của lô: giữ nguyên 0° cả 5/5 khi đúng, bắt và sửa chuẩn 180° cả 4/4 bức có họa tiết (`9352D`: `0.582→0.743`, `9185D`: `0.510→0.686`, `12724D`: `0.404→0.605`, `9164D`: `0.523→0.886`).
+
+## 2026-12-19 — Quạt xếp nếp 2 mặt (829-M674), loại hiện vật `fan` — THỬ NGHIỆM
+- **Chọn:** dùng lại `photo-only-thin` (ghép theo hình thêu xuyên vải + đường bao), thêm tùy chọn, mặc định giữ như cũ:
+  `thin_z_clamp_mm` (3,5 → 25 cho quạt), `thin_keep_holes_mm2` (giữ khe nan), `thin_grid_res`, `thin_rim_mode: bleed`.
+- **Vì sao:** nếp quạt thật ±10–15 mm; mức kẹp 3,5 mm dành cho khăn cắt phẳng nếp, và mọi lỗ bị lấp. `perimeter` (thiệp)
+  tô lại 2–4 mm quanh mép nên làm hỏng ren; `bleed` chỉ thay điểm lệch màu (bàn, cúc mốc) sát đường bao ngoài.
+- **Tách file:** phần dựng tấm + UV từ `ortho_stitch_matcher.py` sang `core/thin_heightfield.py`.
+- **Xem lại trước 2027-01-31:** mới kiểm trên 1 quạt. Đạt trên vài quạt nữa → bỏ nhãn thử nghiệm; không → xóa.
+
+## 2026-12-19 — Ghép túi vải chụp 2 phom (`core/cloth_bag/`) — THỬ NGHIỆM, mặc định tắt
+- **Chọn:** cách ghép mới cho `photo-only-soft`: `multiface.photo_only_merge: cloth-bag`, bật bằng loại hiện vật
+  "Túi vải 2 phom (ghép đáy)" trong panel. Thân + miệng 100% từ tư thế đứng; tư thế lật chỉ cho miếng đáy,
+  cắt đúng thớ vải của mép chân túi rồi trải lại (ARAP, giữ chiều dài vải).
+- **Vì sao:** `joint`/`chunks`/`rim` giả định túi không đổi phom nhiều; 1610-D.415 và 2594-D.1399 đổi phom mạnh
+  nên đáy lệch, tràn lên thành hoặc bị nội suy. Cách này lấy từ 2 lần ghép tay đã đạt.
+- **Vải ít hoạ tiết:** dò hoạ tiết cả lưới cùng lúc (`match._agree`), điểm khớp tính theo độ tương phản, nên vài mốc rõ
+  (vết bẩn, miếng vá, đường may) kéo vùng trơn theo. Bỏ cách mỗi ô tự chọn: trên 1610-D.415 nó cắt đáy sai.
+- **Đơn vị:** mọi ngưỡng tính theo khung chuẩn hóa (nửa chu vi túi = 4,65), không phụ thuộc cỡ túi.
+- **Kích thước nhập:** bề ngang khi trải phẳng (= nửa chu vi), vì đó là số đo người dùng có trong hồ sơ.
+- **Xem lại trước 2027-01-31:** đạt trên nhiều túi → đổi "2 mặt lật, đổi phom" sang cách này và bỏ `chunks`; không → xóa.
+
 ## 2026-12-18 — Khăn thêu (photo-only-thin) hết "tấm mica" (43-D.21)
 - **Độ dày:** preset "Bức thêu 2 mặt" 2 mm → **0,5 mm**; làm mượt nếp 12 → 4 lần (`thin_z_smooth_iters`).
 - **Vân vải / chỉ thêu nổi:** `core/thin_detail_normal.py` lấy độ cao chi tiết (< 2 mm) từ lưới

@@ -15,7 +15,8 @@ Chi tiết lệnh chạy: `README.md`. Lịch sử cũ: `HANDOFF.md` (dài, ch�
 ```
 - Harness gọi tool mask qua `core/auto_mask.py` → `tools/auto_mask_runner.py` (subprocess, không import).
 - Điều phối: `core/orchestrator.py` (chuẩn), `core/multiface_orchestrator.py` (nhiều mặt),
-  `core/stl_free_orchestrator.py` (không STL). Batch: `core/batch_manager.py`. Panel: `app_ui.py` + `ui/`.
+  `core/stl_free_orchestrator.py` (không STL; túi vải 2 phom → `core/cloth_bag/pipeline.py` +
+  `metashape_scripts/ms_cloth_bag.py`). Batch: `core/batch_manager.py`. Panel: `app_ui.py` + `ui/`.
 
 ## Ranh giới môi trường
 | Thành phần | Chạy bằng | Giao tiếp |

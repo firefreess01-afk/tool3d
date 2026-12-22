@@ -492,6 +492,7 @@ def main(argv: list[str]) -> int:
 
         total_added_cams = 0
         pose_summary: list[dict] = []
+        cam_keys_by_pose: dict[str, set] = {}
 
         for pose_entry in manifest["poses"]:
             src_doc = Metashape.Document()
@@ -526,11 +527,14 @@ def main(argv: list[str]) -> int:
 
             photo_paths = [_use_path(c) for c in valid_src_cams]
             src_by_path = {str(Path(_use_path(c)).resolve()).lower(): c for c in valid_src_cams}
-            before_n = len(chunk.cameras)
+            existing_keys = {c.key for c in chunk.cameras}
             if photo_paths:
                 chunk.addPhotos(photo_paths)
-            added_cams = chunk.cameras[before_n:]
+            # Metashape may sort chunk.cameras alphabetically on addPhotos(), so slicing
+            # chunk.cameras[before_n:] can grab cameras from earlier poses instead of newly added ones.
+            added_cams = [c for c in chunk.cameras if c.key not in existing_keys]
 
+            matched_count = 0
             for dst_cam in added_cams:
                 dp = str(Path(dst_cam.photo.path).resolve()).lower() if (dst_cam.photo and dst_cam.photo.path) else ""
                 src_cam = src_by_path.get(dp)
@@ -541,15 +545,17 @@ def main(argv: list[str]) -> int:
                 dst_cam.sensor = sensor_map[src_cam.sensor.key]
                 dst_cam.transform = _transform_camera_matrix(src_cam.transform, scale, R, t)
                 dst_cam.enabled = True
+                matched_count += 1
 
             eroded_dir = pose_entry.get("eroded_masks_dir")
             if eroded_dir:
                 _apply_masks_dir(chunk, Path(eroded_dir), cameras_subset=added_cams)
 
-            total_added_cams += len(added_cams)
-            pose_summary.append({"pose_id": pose_entry["pose_id"], "merged_cameras": len(added_cams)})
+            cam_keys_by_pose[pose_entry["pose_id"]] = {c.key for c in added_cams if c.enabled}
+            total_added_cams += matched_count
+            pose_summary.append({"pose_id": pose_entry["pose_id"], "merged_cameras": matched_count})
             print(
-                f"[MS] Merged {len(added_cams)} cameras from {pose_entry['pose_id']} into STL mm space.",
+                f"[MS] Merged {matched_count}/{len(added_cams)} cameras from {pose_entry['pose_id']} into STL mm space.",
                 flush=True,
             )
 
@@ -567,29 +573,59 @@ def main(argv: list[str]) -> int:
                     chunk.decimateModel(face_count=args.max_uv_faces)
         print(f"[MS] Running buildUV ({args.mapping_mode}, {args.texture_size}px x {args.page_count})...", flush=True)
         chunk.buildUV(mapping_mode=mapping_enum, page_count=args.page_count, texture_size=args.texture_size)
-        chunk.buildTexture(
+        bt_kwargs_rigid = dict(
             blending_mode=blending_enum,
             texture_size=args.texture_size,
             fill_holes=not args.no_fill_holes,
             ghosting_filter=not args.no_ghosting_filter,
             source_data=source_images,
         )
-        doc.save()
+        def _build_and_export(path: Path) -> None:
+            # Use downscale=1 (full 100% photo resolution) when supported by Metashape 2.3+,
+            # matching project-shared-uv so high-frequency textures (woven rattan, embroidery) stay crisp.
+            try:
+                chunk.buildTexture(downscale=1, **bt_kwargs_rigid)
+            except TypeError:
+                chunk.buildTexture(**bt_kwargs_rigid)
+            doc.save()
+            chunk.exportModel(
+                path=str(path),
+                binary=False,
+                precision=6,
+                texture_format=tex_fmt_enum,
+                save_texture=True,
+                save_uv=True,
+                save_normals=True,
+                save_colors=False,
+                save_cameras=False,
+                save_markers=False,
+                format=obj_fmt,
+                shift=Metashape.Vector([0.0, 0.0, 0.0]),
+            )
 
-        chunk.exportModel(
-            path=str(out_obj),
-            binary=False,
-            precision=6,
-            texture_format=tex_fmt_enum,
-            save_texture=True,
-            save_uv=True,
-            save_normals=True,
-            save_colors=False,
-            save_cameras=False,
-            save_markers=False,
-            format=obj_fmt,
-            shift=Metashape.Vector([0.0, 0.0, 0.0]),
-        )
+        # Optional (core/rigid_primary_fill.py): texture twice on the same UV, primary pose cameras
+        # only, then the other poses only; the orchestrator composites the second into the regions
+        # the primary cannot see. No blending of two sessions on one surface.
+        primary_fill = manifest.get("primary_fill") or {}
+        primary_id = primary_fill.get("primary")
+        if primary_id and primary_id in cam_keys_by_pose:
+            prim_keys = cam_keys_by_pose[primary_id]
+            usable = [c for c in chunk.cameras if c.enabled]
+            for c in usable:
+                c.enabled = c.key in prim_keys
+            print(f"[MS] Primary-fill: texture from {primary_id} only ({len(prim_keys)} cameras)...", flush=True)
+            _build_and_export(out_obj)
+            for c in usable:
+                c.enabled = c.key not in prim_keys
+            fill_obj = Path(primary_fill["fill_obj"])
+            print(f"[MS] Primary-fill: texture from the other poses ({len(usable) - len(prim_keys)} cameras)...", flush=True)
+            _build_and_export(fill_obj)
+            for c in usable:
+                c.enabled = True
+            doc.save()
+            metrics["primary_fill"] = {"primary": primary_id, "fill_obj": str(fill_obj)}
+        else:
+            _build_and_export(out_obj)
 
         web_info = None
         if args.out_glb:

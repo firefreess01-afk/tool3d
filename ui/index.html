@@ -324,6 +324,7 @@
   <button class="tab-btn" onclick="switchTab('fix', this)">Hậu kỳ</button>
   <button class="tab-btn" onclick="switchTab('qa', this)">Auto-QA</button>
   <button class="tab-btn" onclick="switchTab('gallery', this)">Thư viện</button>
+  <button class="tab-btn" onclick="switchTab('backup', this)">Sao lưu</button>
   <button class="tab-btn" onclick="switchTab('supervisor', this)">AI giám sát</button>
 </nav>
 
@@ -374,7 +375,7 @@
               </select>
             </div>
             <div class="field" id="singleSizeField" style="display:none;">
-              <label>Kích thước thật (mm) *</label>
+              <label id="singleSizeLabel">Kích thước thật (mm) *</label>
               <input type="number" id="singleSizeMm" min="10" max="5000" step="1" placeholder="Cạnh dài nhất của thân" title="Không tính quai, dây" />
             </div>
             <div class="field" id="singleThickField" style="display:none;">
@@ -889,6 +890,103 @@
       </div>
     </div>
   </section>
+
+  <!-- TAB 7: SMART OUTPUT BACKUP -->
+  <section id="tab-backup" class="tab-panel">
+    <div class="kpi-row" id="backupKpiRow">
+      <div class="kpi"><div class="lbl">Đang chọn</div><div class="num">—</div></div>
+      <div class="kpi"><div class="lbl">Dung lượng gốc</div><div class="num">—</div></div>
+      <div class="kpi"><div class="lbl">Dự kiến sao lưu</div><div class="num">—</div></div>
+      <div class="kpi"><div class="lbl">Tiết kiệm</div><div class="num">—</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2><span class="no">1</span>Cấu hình xuất Backup (Cloud PC → Google Drive)</h2>
+        <button class="btn btn-sm" onclick="loadBackupScan()" title="Quét lại các thư mục output_*">↻ Quét lại</button>
+      </div>
+
+      <div class="row">
+        <div class="field" style="flex:2; min-width:260px;">
+          <label>Gói sao lưu</label>
+          <select id="backupPreset" onchange="loadBackupScan()">
+            <option value="post_edit" selected>Hậu kỳ sẵn sàng — Chuyển máy làm tiếp Blender &amp; Panel (khuyên dùng)</option>
+            <option value="cloud_edit">Cloud PC siêu gọn — Nhẹ nhất (~5 GB, giữ align Agent &amp; Blender)</option>
+            <option value="review_edit">Kèm sẵn dự án Agisoft .psx (mở sửa tay ngay trong Metashape)</option>
+            <option value="full_master">Lưu trữ đầy đủ (Master OBJ 8K + Hậu kỳ + Agisoft .psx + Agent)</option>
+            <option value="deliver_only">Chỉ thành phẩm Web &amp; QA (siêu nhẹ ~20–60 MB/món)</option>
+          </select>
+        </div>
+        <div class="field" style="flex:1.4; min-width:240px;">
+          <label>Hình thức xuất</label>
+          <select id="backupMode">
+            <option value="zip_store">1 file .zip / hiện vật (nén nhanh .obj text, ảnh giữ nguyên · tối ưu Drive Web)</option>
+            <option value="folder">Thư mục đồng bộ tăng dần (bỏ qua file không đổi · Drive Desktop / SSD)</option>
+          </select>
+        </div>
+      </div>
+      <div class="hint" id="backupPresetDesc" style="margin:-4px 0 12px;"></div>
+
+      <div class="row" style="align-items:flex-end;">
+        <div class="field">
+          <label>Thư mục đích</label>
+          <input type="text" id="backupDest" placeholder="VD: G:\My Drive\3D_Backup hoặc ..\backup_3d_ready" />
+        </div>
+        <button class="btn" onclick="browseInto('backupDest', 'dir')">Chọn…</button>
+        <button class="btn" id="btnBackupOpenDest" onclick="openBackupDest()">Mở thư mục đích</button>
+      </div>
+      <div id="backupSuggestedDests" style="display:flex; gap:6px; flex-wrap:wrap; margin:-4px 0 12px;"></div>
+
+      <div class="actions" style="margin-top:8px; flex-wrap:wrap;">
+        <button class="btn btn-success" id="btnBackupStart" onclick="startBackupExport()">Bắt đầu sao lưu</button>
+        <button class="btn btn-danger" id="btnBackupStop" onclick="stopBackupExport()" disabled>Dừng</button>
+        <span class="hint" id="backupActionHint">Chạy nền độc lập (0% GPU), tự động bỏ qua `jpg/`, `input/`, `model/`, `_agisoft_backup/`, file tạm trung gian.</span>
+      </div>
+
+      <div id="backupProgressBox" style="display:none; margin-top:14px; padding:12px; border-radius:10px; background:var(--panel2); border:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+          <div>
+            <span class="badge pending" id="backupStatusBadge">IDLE</span>
+            <strong id="backupCurrentProj" style="margin-left:6px;"></strong>
+          </div>
+          <div style="font-family:monospace; font-size:12px; color:var(--accent2);" id="backupProgressMeta"></div>
+        </div>
+        <div class="prog-track"><div class="prog-fill" id="backupProgFill" style="width:0%;"></div></div>
+        <div class="hint" id="backupCurrentFile" style="margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+        <div id="backupErrorBox" style="display:none; margin-top:8px; color:var(--err); font-weight:600;"></div>
+        <div id="backupResultsList" style="margin-top:10px; max-height:220px; overflow-y:auto;"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head" style="flex-wrap:wrap;">
+        <h2><span class="no">2</span>Danh sách hiện vật (<span id="backupCountLbl">0</span>)</h2>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <input type="text" id="backupFilter" placeholder="Lọc theo mã hiện vật..." oninput="renderBackupTable()" style="width:200px; padding:5px 8px;" />
+          <button class="btn btn-sm" onclick="selectBackupProjects('latest')">Chỉ bản mới nhất</button>
+          <button class="btn btn-sm" onclick="selectBackupProjects('all')">Chọn tất cả</button>
+          <button class="btn btn-sm" onclick="selectBackupProjects('none')">Bỏ chọn</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;"><input type="checkbox" id="backupCheckAll" onchange="toggleBackupAllVisible(this.checked)" /></th>
+              <th>Thư mục output</th>
+              <th>Thành phần giữ lại</th>
+              <th style="text-align:right;">Gốc</th>
+              <th style="text-align:right;">Sao lưu</th>
+              <th style="text-align:right;">Giảm</th>
+            </tr>
+          </thead>
+          <tbody id="backupTableBody">
+            <tr><td colspan="6" class="hint" style="text-align:center; padding:18px;">Đang quét các thư mục output_*...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 </main>
 
 <div class="modal" id="imgModal" onclick="this.classList.remove('open')">
@@ -907,6 +1005,7 @@ function switchTab(id, btn) {
   btn.classList.add('active');
   if (id === 'gallery' || id === 'fix' || id === 'qa') loadOutputs();
   if (id === 'qa') { loadQaConfig(); loadQaReports(); }
+  if (id === 'backup') { loadBackupScan(); pollBackupStatus(); }
   if (id === 'supervisor') { loadOutputs().then(loadSvDetails); loadSupervisorPending(); }
 }
 
@@ -1219,7 +1318,7 @@ function presetNoteHtml(p, hasStl) {
 function onSinglePresetChange() {
   const p = presetById(document.getElementById('singlePreset').value);
   const note = document.getElementById('singlePresetNote');
-  if (!p) { note.style.display = 'none'; return; }
+  if (!p) { note.style.display = 'none'; syncSizeField(); return; }
   const useStlEl = document.getElementById('singleUseStl');
   const hasStl = singleStl.present && useStlEl.checked;
   const m = presetMode(p, hasStl);
@@ -1255,6 +1354,10 @@ function syncSizeField() {
   document.getElementById('singleSizeField').style.display = photoOnly ? '' : 'none';
   document.getElementById('singleThickField').style.display = document.getElementById('singleMode').value === 'photo-only-thin' ? '' : 'none';
   const soft = document.getElementById('singleMode').value === 'photo-only-soft';
+  const p = presetById(document.getElementById('singlePreset').value);
+  const ownLabel = photoOnly && p && p.size_label;
+  document.getElementById('singleSizeLabel').textContent = ownLabel || 'Kích thước thật (mm) *';
+  document.getElementById('singleSizeMm').placeholder = ownLabel ? 'Túi có hông: ngang + dày hông' : 'Cạnh dài nhất của thân';
   document.getElementById('singleHangerWrap').style.display = soft ? '' : 'none';
 }
 
@@ -1293,7 +1396,8 @@ async function runSingle() {
   }
   if (PHOTO_ONLY.has(mode) && !(sizeMm >= 10 && sizeMm <= 5000)) {
     document.getElementById('singleSizeMm').focus();
-    return alert('Chế độ Chỉ ảnh cần kích thước thật (cạnh dài nhất của thân, không tính quai/dây, 10–5000 mm).');
+    return alert(preset && preset.size_label ? `Hãy nhập "${preset.size_label.replace(' *', '')}" (10–5000).`
+      : 'Chế độ Chỉ ảnh cần kích thước thật (cạnh dài nhất của thân, không tính quai/dây, 10–5000 mm).');
   }
   try {
     logOffset = 0;
@@ -1386,10 +1490,15 @@ function syncBatchSize(i) {
   const photoOnly = PHOTO_ONLY.has(document.getElementById('bmode-' + i).value);
   inp.disabled = !photoOnly;
   inp.style.visibility = photoOnly ? 'visible' : 'hidden';
-  // "Chỉ ảnh" on an artifact that has an STL scan = run without it; its longest edge is the scale hint
+  // Pre-fill size from previous run / kt.txt, or fall back to STL longest edge when running without STL
   const it = batchItems[i];
-  if (photoOnly && !inp.value && it && it.stl_faces && it.stl_size_mm.length) {
-    inp.value = Math.round(Math.max(...it.stl_size_mm));
+  if (photoOnly && !inp.value && it) {
+    if (it.last_target_size_mm) {
+      inp.value = Math.round(it.last_target_size_mm);
+      if (it.last_settings_from) inp.title = 'Tự điền từ ' + it.last_settings_from;
+    } else if (it.stl_faces && it.stl_size_mm.length) {
+      inp.value = Math.round(Math.max(...it.stl_size_mm));
+    }
   }
 }
 
@@ -2126,6 +2235,312 @@ async function openPath(p) {
     await api('/api/open-path', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({path: p})
+    });
+  } catch (e) { alert(e.message); }
+}
+
+// =========================================================================
+// TAB 7: SMART OUTPUT BACKUP
+// =========================================================================
+let backupScanData = null;
+let backupSelectedSet = new Set();
+let backupPollTimer = null;
+
+function _fmtBytesMB(bytes) {
+  const mb = (bytes || 0) / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
+  return `${mb.toFixed(1)} MB`;
+}
+
+function applySuggestedBackupDest(path, mode) {
+  const destEl = document.getElementById('backupDest');
+  const modeEl = document.getElementById('backupMode');
+  if (destEl) destEl.value = path;
+  if (modeEl && (mode === 'folder' || mode === 'zip_store')) modeEl.value = mode;
+}
+
+async function loadBackupScan() {
+  const presetEl = document.getElementById('backupPreset');
+  const preset = presetEl ? presetEl.value : 'post_edit';
+  const tbody = document.getElementById('backupTableBody');
+  if (tbody) {
+    tbody.innerHTML = '<tr><td colspan="6" class="hint" style="text-align:center; padding:18px;">Đang quét các thư mục output_*...</td></tr>';
+  }
+  try {
+    const data = await api('/api/backup/scan?preset=' + encodeURIComponent(preset));
+    backupScanData = data;
+
+    // Update preset description
+    const pObj = (data.presets || []).find(p => p.id === data.preset);
+    const descEl = document.getElementById('backupPresetDesc');
+    if (descEl) descEl.textContent = pObj ? pObj.description : '';
+
+    // Suggested destinations
+    const suggWrap = document.getElementById('backupSuggestedDests');
+    const destEl = document.getElementById('backupDest');
+    const modeEl = document.getElementById('backupMode');
+    const suggs = data.suggested_dests || [];
+    if (suggWrap) {
+      suggWrap.innerHTML = suggs.map(sg => {
+        const freeTxt = sg.free_gb !== null && sg.free_gb !== undefined ? ` · trống ${sg.free_gb} GB` : '';
+        const pEsc = sg.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        return `<button class="btn btn-sm" onclick="applySuggestedBackupDest('${pEsc}', '${_escHtml(sg.recommended_mode)}')" title="${_escHtml(sg.path)}">${_escHtml(sg.label + freeTxt)}</button>`;
+      }).join('');
+    }
+    if (destEl && !destEl.value.trim() && suggs.length) {
+      destEl.value = suggs[0].path;
+      if (modeEl && suggs[0].recommended_mode) modeEl.value = suggs[0].recommended_mode;
+    }
+
+    // Preserve previous selection if valid; otherwise default to latest versions
+    const allNames = new Set((data.projects || []).map(p => p.folder_name));
+    const keptPrev = new Set([...backupSelectedSet].filter(n => allNames.has(n)));
+    if (keptPrev.size > 0) {
+      backupSelectedSet = keptPrev;
+    } else {
+      backupSelectedSet = new Set((data.projects || []).filter(p => p.is_latest).map(p => p.folder_name));
+    }
+
+    renderBackupTable();
+  } catch (e) {
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--err); padding:14px;">Lỗi quét output: ${_escHtml(e.message)}</td></tr>`;
+    }
+  }
+}
+
+function selectBackupProjects(which) {
+  if (!backupScanData) return;
+  const projs = backupScanData.projects || [];
+  if (which === 'latest') {
+    backupSelectedSet = new Set(projs.filter(p => p.is_latest).map(p => p.folder_name));
+  } else if (which === 'all') {
+    backupSelectedSet = new Set(projs.map(p => p.folder_name));
+  } else {
+    backupSelectedSet = new Set();
+  }
+  renderBackupTable();
+}
+
+function toggleBackupProject(folderName, checked) {
+  if (checked) backupSelectedSet.add(folderName);
+  else backupSelectedSet.delete(folderName);
+  updateBackupKpi();
+}
+
+function toggleBackupAllVisible(checked) {
+  if (!backupScanData) return;
+  const q = (document.getElementById('backupFilter')?.value || '').trim().toLowerCase();
+  const visible = (backupScanData.projects || []).filter(p => !q || p.folder_name.toLowerCase().includes(q) || p.artifact_id.toLowerCase().includes(q));
+  for (const p of visible) {
+    if (checked) backupSelectedSet.add(p.folder_name);
+    else backupSelectedSet.delete(p.folder_name);
+  }
+  renderBackupTable();
+}
+
+function updateBackupKpi() {
+  if (!backupScanData) return;
+  const projs = backupScanData.projects || [];
+  const chosen = projs.filter(p => backupSelectedSet.has(p.folder_name));
+  const rawBytes = chosen.reduce((a, p) => a + (p.raw_bytes || 0), 0);
+  const bakBytes = chosen.reduce((a, p) => a + (p.backup_bytes || 0), 0);
+  const savedPct = rawBytes > 0 ? ((1 - bakBytes / rawBytes) * 100).toFixed(1) : '0.0';
+  const sum = backupScanData.summary || {};
+
+  document.getElementById('backupKpiRow').innerHTML = `
+    <div class="kpi"><div class="lbl">Đang chọn sao lưu</div><div class="num">${chosen.length} / ${projs.length}</div><div class="hint">${sum.unique_artifacts || 0} hiện vật duy nhất (${sum.older_version_folders || 0} bản cũ)</div></div>
+    <div class="kpi"><div class="lbl">Dung lượng gốc (đã chọn)</div><div class="num">${_fmtBytesMB(rawBytes)}</div><div class="hint">Tổng toàn máy: ${sum.all_raw_gb || 0} GB</div></div>
+    <div class="kpi"><div class="lbl">Dung lượng sau lọc</div><div class="num" style="color:var(--ok);">${_fmtBytesMB(bakBytes)}</div><div class="hint">${chosen.reduce((a,p) => a + (p.file_count || 0), 0)} file cần chép</div></div>
+    <div class="kpi"><div class="lbl">Tiết kiệm dung lượng</div><div class="num">${savedPct}%</div><div class="hint">Bỏ ảnh lặp &amp; file tạm</div></div>
+  `;
+}
+
+function renderBackupTable() {
+  if (!backupScanData) return;
+  const q = (document.getElementById('backupFilter')?.value || '').trim().toLowerCase();
+  const projs = (backupScanData.projects || []).filter(p => !q || p.folder_name.toLowerCase().includes(q) || p.artifact_id.toLowerCase().includes(q));
+  document.getElementById('backupCountLbl').textContent = `${projs.length}`;
+
+  const tbody = document.getElementById('backupTableBody');
+  if (!projs.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="hint" style="text-align:center; padding:18px;">Không tìm thấy thư mục output_* nào khớp.</td></tr>';
+    updateBackupKpi();
+    return;
+  }
+
+  const allVisChecked = projs.every(p => backupSelectedSet.has(p.folder_name));
+  const chkAll = document.getElementById('backupCheckAll');
+  if (chkAll) chkAll.checked = allVisChecked;
+
+  tbody.innerHTML = projs.map(p => {
+    const checked = backupSelectedSet.has(p.folder_name) ? 'checked' : '';
+    const c = p.capabilities || {};
+    const caps = [
+      c.glb ? '<span class="badge done">GLB</span>' : '<span class="badge failed" title="Chưa có file _textured.glb">Thiếu GLB</span>',
+      c.master_obj ? '<span class="badge done" title="Có đủ Master *_textured.obj cho Tab Hậu kỳ và bước 4 xuất lại">Master OBJ</span>' : '',
+      c.blender ? '<span class="badge running">Blender</span>' : '',
+      c.agisoft ? '<span class="badge running">Agisoft .psx</span>' : '',
+      c.agent_resume ? '<span class="badge pending">Agent resume</span>' : '',
+    ].filter(Boolean).join(' ');
+    const verBadge = p.is_latest
+      ? '<span class="badge done">MỚI NHẤT</span>'
+      : `<span class="badge pending">Bản cũ r${p.rev}</span>`;
+    const fEsc = p.folder_name.replace(/'/g, "\\'");
+    return `
+      <tr style="${p.is_latest ? '' : 'opacity:0.72;'}">
+        <td><input type="checkbox" ${checked} onchange="toggleBackupProject('${fEsc}', this.checked)" /></td>
+        <td>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <strong>${_escHtml(p.folder_name)}</strong>
+            ${verBadge}
+          </div>
+          <div class="hint">${_escHtml(p.artifact_type || 'output')} · ${_escHtml(p.mtime_str || '')} · ${p.file_count} file</div>
+        </td>
+        <td><div style="display:flex; gap:4px; flex-wrap:wrap;">${caps}</div></td>
+        <td style="text-align:right; font-family:monospace; color:var(--muted);">${_fmtBytesMB(p.raw_bytes)}</td>
+        <td style="text-align:right; font-family:monospace; font-weight:700; color:var(--accent2);">${_fmtBytesMB(p.backup_bytes)}</td>
+        <td style="text-align:right; font-family:monospace; color:var(--ok);">-${Number(p.saved_pct || 0).toFixed(1)}%</td>
+      </tr>
+    `;
+  }).join('');
+
+  updateBackupKpi();
+}
+
+function renderBackupProgress(st) {
+  const box = document.getElementById('backupProgressBox');
+  const btnStart = document.getElementById('btnBackupStart');
+  const btnStop = document.getElementById('btnBackupStop');
+  if (!st) return;
+
+  const running = Boolean(st.running);
+  if (btnStart) btnStart.disabled = running;
+  if (btnStop) btnStop.disabled = !running;
+
+  if (!st.status || st.status === 'idle') {
+    if (box) box.style.display = 'none';
+    return;
+  }
+  if (box) box.style.display = 'block';
+
+  const badge = document.getElementById('backupStatusBadge');
+  const statusMap = {
+    running: ['ĐANG XUẤT', 'running'],
+    done: ['HOÀN TẤT', 'done'],
+    cancelled: ['ĐÃ DỪNG', 'failed'],
+    failed: ['LỖI', 'failed'],
+  };
+  const [stLabel, stCls] = statusMap[st.status] || [String(st.status).toUpperCase(), 'pending'];
+  badge.textContent = stLabel;
+  badge.className = 'badge ' + stCls;
+
+  document.getElementById('backupCurrentProj').textContent = st.current_project
+    ? `${st.current_project}`
+    : (st.dest_dir ? `Đích: ${st.dest_dir}` : '');
+
+  const pct = Number(st.pct || 0);
+  const spd = st.speed_mb_s ? ` · ${st.speed_mb_s} MB/s` : '';
+  document.getElementById('backupProgressMeta').textContent =
+    `${st.done_count || 0}/${st.total_count || 0} hiện vật · ${pct.toFixed(1)}% · ${_fmtBytesMB(st.bytes_done)} / ${_fmtBytesMB(st.bytes_total)}${spd} · ${Number(st.elapsed_sec || 0).toFixed(1)}s`;
+
+  const fill = document.getElementById('backupProgFill');
+  fill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  fill.className = 'prog-fill ' + (st.status === 'done' ? 'done' : (st.status === 'failed' || st.status === 'cancelled') ? 'failed' : '');
+
+  document.getElementById('backupCurrentFile').textContent = st.current_file || '';
+
+  const errBox = document.getElementById('backupErrorBox');
+  if (st.error) {
+    errBox.style.display = 'block';
+    errBox.textContent = 'Lỗi: ' + st.error;
+  } else {
+    errBox.style.display = 'none';
+  }
+
+  const resWrap = document.getElementById('backupResultsList');
+  const results = st.results || [];
+  if (results.length) {
+    resWrap.innerHTML = results.map(r => {
+      const tag = r.status === 'exported'
+        ? '<span class="badge done">Đã xuất</span>'
+        : r.status === 'skipped_up_to_date'
+          ? '<span class="badge pending">Đã có sẵn (bỏ qua)</span>'
+          : '<span class="badge failed">Đã dừng</span>';
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 0; border-top:1px solid var(--border); font-size:12px;">
+          <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+            ${tag}
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${_escHtml(r.folder_name)}</span>
+          </div>
+          <span style="font-family:monospace; color:var(--muted); flex-shrink:0;">${r.backup_mb} MB · ${r.elapsed_sec}s</span>
+        </div>
+      `;
+    }).join('');
+  } else {
+    resWrap.innerHTML = '';
+  }
+}
+
+async function pollBackupStatus() {
+  try {
+    const st = await api('/api/backup/status');
+    renderBackupProgress(st);
+    if (st.running && !backupPollTimer) {
+      backupPollTimer = setInterval(pollBackupStatus, 1000);
+    } else if (!st.running && backupPollTimer) {
+      clearInterval(backupPollTimer);
+      backupPollTimer = null;
+    }
+  } catch (e) { console.error(e); }
+}
+
+async function startBackupExport() {
+  const destDir = (document.getElementById('backupDest')?.value || '').trim();
+  const preset = document.getElementById('backupPreset')?.value || 'post_edit';
+  const mode = document.getElementById('backupMode')?.value || 'zip_store';
+  const selected = [...backupSelectedSet];
+  if (!destDir) {
+    alert('Vui lòng nhập hoặc chọn thư mục đích sao lưu.');
+    return;
+  }
+  if (!selected.length) {
+    alert('Vui lòng tick chọn ít nhất 1 thư mục output để sao lưu.');
+    return;
+  }
+  try {
+    const resp = await api('/api/backup/start', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        dest_dir: destDir,
+        preset,
+        mode,
+        selected_folders: selected,
+        latest_only: false,
+      }),
+    });
+    renderBackupProgress(resp.status);
+    if (!backupPollTimer) backupPollTimer = setInterval(pollBackupStatus, 800);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function stopBackupExport() {
+  try {
+    await api('/api/backup/stop', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    pollBackupStatus();
+  } catch (e) { alert(e.message); }
+}
+
+async function openBackupDest() {
+  const destDir = (document.getElementById('backupDest')?.value || '').trim();
+  try {
+    await api('/api/backup/open-dest', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ path: destDir }),
     });
   } catch (e) { alert(e.message); }
 }

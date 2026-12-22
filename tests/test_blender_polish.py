@@ -43,7 +43,8 @@ def test_write_reexport_bat_contains_reexport_cli(tmp_path: Path) -> None:
     assert bat.is_file()
     txt = bat.read_text(encoding="utf-8")
     assert "-m core.blender_polish reexport" in txt
-    assert str(out_dir) in txt
+    assert "%~dp0" in txt
+    assert str(out_dir) not in txt  # portable across machines (no hardcoded local path)
 
 
 def test_cli_flags_export_blend_polish() -> None:

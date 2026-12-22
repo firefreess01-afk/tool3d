@@ -601,7 +601,71 @@ def scan_artifact_folder(
                 break
         _fill_last_run_settings(res, out_root, norm_id)
 
+    if res.last_target_size_mm is None:
+        kt_mm, kt_name = read_size_mm_from_kt_txt(root)
+        if kt_mm is not None:
+            res.last_target_size_mm = kt_mm
+            if not res.last_settings_from:
+                res.last_settings_from = kt_name
+
     return res
+
+
+def read_size_mm_from_kt_txt(root: Path) -> tuple[float | None, str | None]:
+    """Read the longest real-world dimension (mm) from `kt.txt` (or `kich_thuoc.txt`) in `root`.
+
+    Supports Vietnamese museum records like:
+      chiều dài 17,5cm / chiều rộng 13cm -> 175.0 mm
+      41cm x 29cm -> 410.0 mm
+      dài 315 mm -> 315.0 mm
+    """
+    if not root.is_dir():
+        return None, None
+    kt_file: Path | None = None
+    for p in sorted(root.iterdir()):
+        if p.is_file() and p.suffix.lower() == ".txt":
+            low = p.stem.lower().replace("-", "_").replace(" ", "_")
+            if low in ("kt", "kich_thuoc", "kichthuoc", "size"):
+                kt_file = p
+                break
+    if kt_file is None:
+        return None, None
+    try:
+        text = kt_file.read_text(encoding="utf-8-sig", errors="replace")
+    except Exception:
+        return None, None
+
+    has_cm = bool(re.search(r"\bcm\b", text, re.IGNORECASE))
+    has_mm = bool(re.search(r"\bmm\b", text, re.IGNORECASE))
+    vals_mm: list[float] = []
+    # Match numbers optionally followed by mm / cm / m
+    for m in re.finditer(r"(\d+(?:[.,]\d+)?)\s*(mm|cm|m)?\b", text, re.IGNORECASE):
+        raw_num = m.group(1).replace(",", ".")
+        unit = (m.group(2) or "").lower()
+        try:
+            v = float(raw_num)
+        except ValueError:
+            continue
+        if v <= 0:
+            continue
+        if unit == "mm":
+            mm = v
+        elif unit == "cm":
+            mm = v * 10.0
+        elif unit == "m":
+            mm = v * 1000.0
+        elif has_mm and not has_cm:
+            mm = v
+        elif has_cm and not has_mm:
+            mm = v * 10.0
+        else:
+            # Bare numbers without units: museum catalog records use cm for <= 150, mm above
+            mm = v * 10.0 if v <= 150.0 else v
+        if 10.0 <= mm <= 5000.0:
+            vals_mm.append(mm)
+    if not vals_mm:
+        return None, None
+    return round(max(vals_mm), 1), kt_file.name
 
 
 def _fill_last_run_settings(res: "ArtifactScanResult", out_root: Path, norm_id: str) -> None:

@@ -32,6 +32,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--target-faces", type=int, default=200000, help="Target triangle count for web GLB")
     p.add_argument("--texture-size", type=int, default=4096, help="Baked PBR texture size (px)")
     p.add_argument("--no-ao", action="store_true", help="Skip Ambient Occlusion map baking")
+    p.add_argument("--no-normal", action="store_true",
+                   help="Skip the Normal map (flat plates: the bake ray-casts a saw-tooth onto thin edge walls)")
+    p.add_argument("--metallic", type=float, default=0.0, help="Principled BSDF Metallic (bare metal plates ~0.5)")
     p.add_argument("--roughness", type=float, default=0.90, help="Principled BSDF Roughness (0.95+ for matte cloth)")
     p.add_argument("--specular-ior", type=float, default=0.12, help="Principled BSDF Specular IOR Level (0.03-0.05 for matte cloth)")
     p.add_argument("--metrics-out", type=str, default="", help="Optional output metrics JSON path")
@@ -192,6 +195,8 @@ def main(argv: list[str]) -> int:
         out_node = nt.nodes.new("ShaderNodeOutputMaterial")
         bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
         bsdf.inputs["Roughness"].default_value = float(max(0.0, min(1.0, args.roughness)))
+        if "Metallic" in bsdf.inputs:
+            bsdf.inputs["Metallic"].default_value = float(max(0.0, min(1.0, args.metallic)))
         if "Specular IOR Level" in bsdf.inputs:
             bsdf.inputs["Specular IOR Level"].default_value = float(max(0.0, min(1.0, args.specular_ior)))
         nt.links.new(bsdf.outputs["BSDF"], out_node.inputs["Surface"])
@@ -259,7 +264,7 @@ def main(argv: list[str]) -> int:
             nt.links.new(diff_node.outputs["Color"], bsdf.inputs["Base Color"])
 
         # 2. Bake Tangent-Space Normal Map (only meaningful when decimated from high-res)
-        if need_decimate:
+        if need_decimate and not args.no_normal:
             try:
                 norm_img = bpy.data.images.new("WebNormal", width=tex_size, height=tex_size, alpha=False)
                 norm_img.colorspace_settings.name = "Non-Color"

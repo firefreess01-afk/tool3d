@@ -310,9 +310,10 @@ def main() -> int:
 
     _setup_texture_paint_ui(art_obj, edit_img, pose_slot_count)
 
-    # Keep external image paths (do NOT pack!) so Alt+S in Blender writes straight to edit_tex_path!
-    bpy.context.preferences.filepaths.use_relative_paths = False
-    bpy.ops.wm.save_as_mainfile(filepath=str(out_blend_path))
+    # Keep external image paths RELATIVE (//work/polish/...) without packing so Alt+S in Blender
+    # writes straight to edit_tex_path AND stays portable when moved to another machine!
+    bpy.context.preferences.filepaths.use_relative_paths = True
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_blend_path), relative_remap=True)
     elapsed = round(time.time() - t0, 2)
     print(
         f"[BLENDER POLISH] Saved workspace: {out_blend_path.name} "

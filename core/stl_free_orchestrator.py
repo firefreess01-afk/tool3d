@@ -54,6 +54,10 @@ from core.uv_blender import (
 )
 
 
+
+class _SkipCalibration(Exception):
+    """Raised inside the thin-sheet colour step when calibration is deliberately not run."""
+
 def _filter_thin_sheet_overhead_cameras(
     audit: dict[str, Any],
     cameras_json_path: Path,
@@ -454,6 +458,11 @@ def run_stl_free_pipeline(
     mode_tag = "photo-only-thin" if thin_sheet else "photo-only-soft"
     if len(poses_spec) != 2:
         raise ValueError(f"`{mode_tag}` currently requires exactly 2 opposing poses (got {len(poses_spec)}).")
+    if not thin_sheet and str(config.get("multiface", {}).get("photo_only_merge", "")).strip().lower() == "cloth-bag":
+        from core.cloth_bag.pipeline import run_cloth_bag_pipeline
+
+        return run_cloth_bag_pipeline(poses_spec, out_dir, config, work_dir=work_dir, out_name=out_name,
+                                      target_size_mm=target_size_mm, resume=resume)
 
     out_dir = Path(out_dir).resolve()
     work_dir = Path(work_dir).resolve() if work_dir else (out_dir / "work")
@@ -702,6 +711,12 @@ def run_stl_free_pipeline(
                 edge_round_mm=float(mf_cfg.get("thin_edge_round_mm", 0.0) or 0.0),
                 edge_ratio=float(mf_cfg.get("thin_edge_ratio", 0.2) or 0.2),
                 z_smooth_iters=int(mf_cfg.get("thin_z_smooth_iters", 12)),
+                z_clamp_mm=float(mf_cfg.get("thin_z_clamp_mm", 3.5)),
+                keep_holes_mm2=float(mf_cfg.get("thin_keep_holes_mm2", 0.0) or 0.0),
+                grid_res=int(mf_cfg.get("thin_grid_res", 360)),
+                # outline + match image size; 768 px blurs ~1 mm gaps (comb teeth): raise per category
+                ortho_size=int(mf_cfg.get("thin_ortho_size", 768)),
+                refine_outline=bool(mf_cfg.get("thin_outline_refine", False)),
             )
             qa_match_src = Path(merge_m.get("ortho_match", {}).get("qa_ortho_match_path") or "")
             if qa_match_src.is_file():
@@ -987,6 +1002,9 @@ def run_stl_free_pipeline(
                 args.extend(["--disable-cameras-json", str(pa["camera_iou_json"])])
             if pa["eroded_masks_dir"]:
                 args.extend(["--eroded-masks-dir", str(pa["eroded_masks_dir"])])
+            if not bool(ms_cfg.get("ghosting_filter", True)):
+                # thin see-through details (comb teeth): the filter drops them as "ghosts"
+                args.append("--no-ghosting-filter")
             _run_metashape_script(
                 metashape_exe=metashape_exe,
                 script_path=MS_SCRIPTS_DIR / "ms_multiface_texture.py",
@@ -1023,6 +1041,26 @@ def run_stl_free_pipeline(
         except Exception as exc:
             logger.warning("Base band gate skipped (%s)", exc)
 
+    photo_painted_sides = 0
+    if thin_sheet and num_pages == 1 and bool(mf_cfg.get("thin_direct_fill", False)):
+        # Metashape can leave narrow parts unpainted (comb teeth): paint them from the photos.
+        # mode "all": repaint the whole side from the sharpest photos (replaces Metashape's mosaic).
+        from core.thin_direct_fill import fill_empty_face_texels
+
+        paint_all = str(mf_cfg.get("thin_direct_fill_mode", "empty")).lower() == "all"
+        for idx, sign in ((0, 1.0), (1, -1.0)):
+            try:
+                fill_info = fill_empty_face_texels(
+                    per_pose_tex_pages[idx][0], master_uv_obj, sign,
+                    pose_artifacts[idx]["cameras_json"], poses_spec[idx].get("masks_dir"),
+                    np.load(str(t_paths[idx])), logger=logger,
+                    only_empty=not paint_all, n_cams=8 if paint_all else 4,
+                )
+                if paint_all and fill_info.get("applied"):
+                    photo_painted_sides += 1
+            except Exception as exc:
+                logger.warning("Direct photo fill skipped for %s: %s", pose_artifacts[idx]["pose_id"], exc)
+
     color_cal_reports: list[dict[str, Any]] = []
     for page_i in range(num_pages):
         out_page = work_dir / f"blended_page_{page_i}.png"
@@ -1031,8 +1069,12 @@ def run_stl_free_pipeline(
             front_src = per_pose_tex_pages[0][page_i]
             back_src = per_pose_tex_pages[1][page_i]
             # Calibrate each face's projected 8K texture strictly to its own input photo folder
-            # (eliminates Metashape MosaicBlending +15..+22 midtone lift & shadow graying!)
+            # (eliminates Metashape MosaicBlending +15..+22 midtone lift & shadow graying!).
+            # Skipped when both sides were repainted straight from the photos: they already carry
+            # the photo colours, and the p15/p50 curve fit only darkened the comb (r5: 119 -> 115).
             try:
+                if photo_painted_sides == 2:
+                    raise _SkipCalibration("faces painted straight from the photos")
                 verts_uv, uvs_uv, f_v_uv, f_vt_uv, _, f_mat_uv = parse_obj_uv_geometry(master_uv_obj)
                 if num_pages > 1:
                     sel_m = f_mat_uv == page_i
@@ -1075,6 +1117,8 @@ def run_stl_free_pipeline(
                 if cal_b.get("applied") and back_cal_path.is_file():
                     back_src = back_cal_path
                 color_cal_reports.append({"page": page_i, "front": cal_f, "back": cal_b})
+            except _SkipCalibration as exc:
+                logger.info("Photo-calibrated true-color step not needed: %s", exc)
             except Exception as exc:
                 logger.warning("Photo-calibrated true-color step skipped: %s", exc)
 
@@ -1090,13 +1134,14 @@ def run_stl_free_pipeline(
                 logger=logger,
             )
             rim_mode = str(mf_cfg.get("thin_rim_mode", "blend")).lower()
-            if rim_mode in ("perimeter", "outliers") and num_pages == 1:
+            if rim_mode in ("perimeter", "bleed", "metal", "outliers") and num_pages == 1:
                 # Paper: the edge wall is the paper core, not the printed face. Colour it from the
                 # paper border just inside the outline (and strip turntable bleed along the outline).
                 from core.thin_sheet_fix import recolor_rim_file
 
                 try:
-                    b_info["rim_recolor"] = recolor_rim_file(master_uv_obj, out_page, mode=rim_mode)
+                    b_info["rim_recolor"] = recolor_rim_file(master_uv_obj, out_page, mode=rim_mode,
+                                                             clean=mf_cfg.get("thin_rim_clean") or None)
                     logger.info("[thin-sheet] Rim recolour (%s): %s", rim_mode, b_info["rim_recolor"])
                 except Exception as exc:
                     logger.warning("[thin-sheet] Rim recolour skipped: %s", exc)
@@ -1146,8 +1191,10 @@ def run_stl_free_pipeline(
                 target_faces=int(ms_cfg.get("web_glb_target_faces", 250000)),
                 tex_size=web_glb_tex_size,
                 bake_ao=bool(ms_cfg.get("web_glb_bake_ao", True)),
-                roughness=0.96 if thin_sheet else 0.90,
+                roughness=float(ms_cfg.get("web_glb_roughness") or (0.96 if thin_sheet else 0.90)),
                 specular_ior=0.03 if thin_sheet else 0.12,
+                metallic=float(ms_cfg.get("web_glb_metallic") or 0.0),
+                bake_normal=bool(ms_cfg.get("web_glb_bake_normal", True)),
                 logger=logger,
             )
         else:

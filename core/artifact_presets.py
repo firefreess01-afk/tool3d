@@ -32,7 +32,7 @@ PRESETS: list[dict[str, Any]] = [
     },
     {
         "id": "thin-long", "group": "Cứng", "label": "Mỏng, dài",
-        "examples": "quạt, kiếm, dao, thước, mũi giáo, đòn gánh",
+        "examples": "kiếm, dao, thước, mũi giáo, đòn gánh",
         "stl_mode": "rigid-multiface", "nostl_mode": "photo-only-rigid", "erode_px": 4,
         "config": {"multiface": {"photo_only_rigid_depth_downscale": 1, "photo_only_rigid_mask_erode_px": 4,
                                  "photo_only_rigid_fill_hole_mm": 15}},
@@ -49,12 +49,34 @@ PRESETS: list[dict[str, Any]] = [
     },
     {
         "id": "fine-detail", "group": "Cứng", "label": "Nhiều chi tiết nhỏ / đan",
-        "examples": "thúng, nơm, giỏ đan, xọt cá, lược, chổi",
+        "examples": "thúng, nơm, giỏ đan, xọt cá, chổi",
         "stl_mode": "rigid-multiface", "nostl_mode": "photo-only-rigid", "erode_px": 2,
         "config": {"multiface": {"photo_only_rigid_depth_downscale": 1, "photo_only_rigid_mask_erode_px": 2,
                                  "photo_only_rigid_smooth_iterations": 0, "photo_only_rigid_fill_hole_mm": 0}},
         "status": "ready",
         "note": "Mask phải giữ khe hở giữa các nan; không vá lỗ.",
+    },
+    {
+        "id": "plate-2side", "group": "Cứng", "label": "Tấm cứng mỏng 2 mặt",
+        "examples": "lược kim loại / sừng, thẻ bài, huy hiệu phẳng, mề đay, lưỡi dao mỏng",
+        "stl_mode": "thin-2sided", "nostl_mode": "photo-only-thin", "erode_px": 4,
+        "sheet_thickness_mm": 1.3,
+        # Comb 7330 KL.1448: 1.3 mm teeth / 1.5 mm gaps need a 2048 px outline, full-res 2-side match,
+        # a 4 px outline clean (the paper default repaints 80 px of grey metal), both faces painted
+        # straight from the sharpest photos (Metashape leaves teeth empty / picks far views), a metal
+        # rim (perimeter streaks look like plastic) and a matte non-metallic web material (photo colours already carry the real sheen).
+        "config": {"multiface": {"thin_sheet_thickness_mm": 1.3, "thin_match_mode": "silhouette",
+                                 "thin_outline_mask": "template", "thin_rim_mode": "metal",
+                                 "thin_rim_clean": {"edge_px": 4, "outer_px": 4, "max_sat": 0.0},
+                                 "thin_ortho_size": 2048, "thin_grid_res": 1400, "thin_z_smooth_iters": 30,
+                                 "thin_z_clamp_mm": 3.0, "thin_outline_refine": True, "thin_direct_fill": True,
+                                 "thin_direct_fill_mode": "all", "thin_detail_normal": False},
+                   "metashape": {"web_glb_up": "landscape", "web_glb_metallic": 0.0, "web_glb_roughness": 0.75,
+                                 "web_glb_bake_normal": False}},
+        "status": "interim",
+        "note": "Thử nghiệm. Vật cứng phẳng, mỏng, 2 mặt khác nhau (lược, thẻ bài). Chụp đủ 2 mặt, mỗi mặt có vài ảnh "
+                "thẳng từ trên xuống, nền tối tương phản. Ghép 2 mặt theo đường bao; giữ khe răng ~1 mm. "
+                "Nhập chiều dài thật và độ dày (lược nhôm ~1,3 mm).",
     },
     {
         "id": "shiny", "group": "Cứng", "label": "Bóng / phản chiếu",
@@ -105,6 +127,19 @@ PRESETS: list[dict[str, Any]] = [
         "note": "Mỗi mặt align 1 chunk riêng rồi ghép khớp.",
     },
     {
+        "id": "cloth-bag", "group": "Mềm / vải", "label": "Túi vải 2 phom (ghép đáy)",
+        "examples": "túi vải đứng miệng mở, túi rằn ri, túi dây rút",
+        "stl_mode": "soft-deformable", "nostl_mode": "photo-only-soft", "erode_px": 8,
+        "size_label": "Bề ngang túi khi trải phẳng (mm) *",
+        # 8K: woven pattern is the whole point of these bags; the small default GLB blurs it
+        "config": {"multiface": {"photo_only_merge": "cloth-bag"},
+                   "metashape": {"web_glb_target_faces": 500000, "web_glb_texture_size": 8192}},
+        "status": "interim",
+        "note": "Thử nghiệm. Kích thước = nửa chu vi thân: túi dẹt nhập bề ngang trải phẳng, túi có hông nhập bề ngang + bề dày "
+                "hông. Mặt trên = túi đứng, miệng mở, thấy mặt bàn; mặt dưới = lật úp thấy đáy. Thân lấy từ mặt trên, "
+                "đáy từ mặt dưới, nối theo hoạ tiết vải. Cần mask cả 2 mặt. Đồ lót trong túi bị bỏ khỏi model.",
+    },
+    {
         "id": "bag-strap", "group": "Mềm / vải", "label": "Túi xách có dây",
         "examples": "túi xách, ba lô, giỏ xách",
         "stl_mode": "soft-deformable", "nostl_mode": "photo-only-soft", "erode_px": 8,
@@ -149,6 +184,19 @@ PRESETS: list[dict[str, Any]] = [
         "note": "Chụp đủ 2 mặt. Ghép 2 mặt theo hình thêu xuyên vải + đường bao. Độ dày mặc định 0,5 mm "
                 "(vải thật 0,3–0,6), giữ nếp vải; vân dệt + chỉ thêu nổi lấy từ lưới Metashape vào normal map. "
                 "Chụp thêm ảnh cận thẳng từ trên xuống cho mặt nào cần nét hơn.",
+    },
+    {
+        "id": "fan", "group": "Mềm / vải", "label": "Quạt xếp nếp 2 mặt",
+        "examples": "quạt vải, quạt giấy, quạt thêu xòe",
+        "stl_mode": "thin-2sided", "nostl_mode": "photo-only-thin", "erode_px": 4,
+        "sheet_thickness_mm": 0.8,
+        # Real pleats are +/-10-15 mm (829-M674): the 3.5 mm cloth clamp flattened them.
+        "config": {"multiface": {"thin_sheet_thickness_mm": 0.8, "thin_z_smooth_iters": 8, "thin_z_clamp_mm": 25,
+                                 "thin_keep_holes_mm2": 40, "thin_grid_res": 600, "thin_rim_mode": "bleed"},
+                   "metashape": {"web_glb_up": "landscape"}},
+        "status": "interim",
+        "note": "Thử nghiệm. Quạt xòe, chụp đủ 2 mặt, giữ nguyên độ xòe khi lật; mỗi mặt có vài ảnh thẳng từ trên xuống. "
+                "Giữ nếp gấp và khe hở giữa các nan. Ghép 2 mặt theo hình thêu/in xuyên vải + đường bao.",
     },
     {
         "id": "embroidery-cutout", "group": "Mềm / vải", "label": "Hoa thêu cắt rời",
@@ -208,5 +256,5 @@ def apply_preset_config(cfg: dict[str, Any], preset_id: str | None) -> dict[str,
 
 def public_presets() -> list[dict[str, Any]]:
     """What the Panel needs to show and pre-fill."""
-    keys = ("id", "group", "label", "examples", "stl_mode", "nostl_mode", "erode_px", "sheet_thickness_mm", "status", "note")
+    keys = ("id", "group", "label", "examples", "stl_mode", "nostl_mode", "erode_px", "sheet_thickness_mm", "size_label", "status", "note")
     return [{k: p.get(k) for k in keys} for p in PRESETS]

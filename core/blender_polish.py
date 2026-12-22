@@ -111,17 +111,27 @@ def discover_artifact_bundle(output_dir: Path) -> dict[str, Any]:
     }
 
 
-def _write_reexport_bat(output_dir: Path, artifact_id: str) -> Path:
-    bat_path = output_dir / f"{artifact_id}_reexport_after_polish.bat"
-    py_exe = Path(sys.executable).resolve()
-    bat_txt = (
+def render_portable_reexport_bat(artifact_id: str) -> str:
+    """Return a machine-independent 1-click re-export `.bat` using relative `%~dp0` paths."""
+    return (
         "@echo off\n"
+        "setlocal\n"
         "chcp 65001 >nul\n"
+        'set "OUT_DIR=%~dp0"\n'
+        'if "%OUT_DIR:~-1%"=="\\" set "OUT_DIR=%OUT_DIR:~0,-1%"\n'
+        'for %%I in ("%OUT_DIR%\\..") do set "HARNESS_ROOT=%%~fI"\n'
+        'set "PY_EXE=%HARNESS_ROOT%\\.venv\\Scripts\\python.exe"\n'
+        'if not exist "%PY_EXE%" (\n'
+        '  echo [LOI] Khong tim thay .venv tai "%HARNESS_ROOT%".\n'
+        '  echo Hay dat thu muc output nay ngay ben trong stl-tex-harness\\ hoac chay 0.cai_dat_may_moi.bat.\n'
+        "  pause\n"
+        "  exit /b 1\n"
+        ")\n"
         f"echo ============================================================\n"
         f"echo  Xuat lai 8K Master PNG + Web GLB + Viewer OBJ cho {artifact_id}\n"
         f"echo ============================================================\n"
-        f'cd /d "{PROJECT_ROOT}"\n'
-        f'"{py_exe}" -m core.blender_polish reexport "{output_dir}"\n'
+        'cd /d "%HARNESS_ROOT%"\n'
+        '"%PY_EXE%" -m core.blender_polish reexport "%OUT_DIR%"\n'
         "echo.\n"
         "if %ERRORLEVEL% NEQ 0 (\n"
         "  echo [LOI] Xuat lai that bai! Kiem tra log phia tren.\n"
@@ -130,7 +140,11 @@ def _write_reexport_bat(output_dir: Path, artifact_id: str) -> Path:
         ")\n"
         "pause\n"
     )
-    bat_path.write_text(bat_txt, encoding="utf-8")
+
+
+def _write_reexport_bat(output_dir: Path, artifact_id: str) -> Path:
+    bat_path = output_dir / f"{artifact_id}_reexport_after_polish.bat"
+    bat_path.write_text(render_portable_reexport_bat(artifact_id), encoding="utf-8")
     return bat_path
 
 

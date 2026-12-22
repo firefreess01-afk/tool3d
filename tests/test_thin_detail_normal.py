@@ -7,7 +7,7 @@ import numpy as np
 import trimesh
 from PIL import Image
 
-from core.ortho_stitch_matcher import _write_analytical_2island_uv_obj
+from core.thin_heightfield import _write_analytical_2island_uv_obj
 from core.thin_detail_normal import (
     _read_glb,
     _write_glb,

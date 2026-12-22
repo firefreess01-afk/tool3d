@@ -56,6 +56,7 @@ from core.batch_manager import (
 from core import versioning
 from core.agent_tools import SUPERVISOR_DIRNAME
 from core.artifact_presets import apply_preset_config, get_preset, public_presets, resolve_preset_mode
+from core.backup_export import BackupJobManager, discover_backup_projects
 from core.metrics import get_metrics
 from core.safe_fix import run_guarded_fix
 from core.state import load_config
@@ -436,6 +437,7 @@ class JobManager:
 
 
 JOBS = JobManager()
+BACKUP_JOBS = BackupJobManager(HARNESS_ROOT)
 
 
 def _detect_system_tools() -> dict[str, Any]:
@@ -813,6 +815,15 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
 
         if path == "/api/outputs":
             self._send_json({"outputs": _collect_outputs_summary()})
+            return
+
+        if path == "/api/backup/scan":
+            preset = qs.get("preset", ["post_edit"])[0]
+            self._send_json(discover_backup_projects(HARNESS_ROOT, preset=preset))
+            return
+
+        if path == "/api/backup/status":
+            self._send_json(BACKUP_JOBS.snapshot())
             return
 
         if path == "/api/qa/config":
@@ -1582,6 +1593,47 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Another job is already running."}, code=409)
                 return
             self._send_json({"started": True, "count": len(target_dirs)})
+            return
+
+        if path == "/api/backup/start":
+            dest_dir = str(body.get("dest_dir", "")).strip()
+            preset = str(body.get("preset", "post_edit")).strip() or "post_edit"
+            mode = str(body.get("mode", "zip_store")).strip() or "zip_store"
+            selected = body.get("selected_folders")
+            if selected is not None and not isinstance(selected, list):
+                selected = None
+            latest_only = _as_bool(body.get("latest_only", True), True)
+            ok, err = BACKUP_JOBS.start(
+                dest_dir=dest_dir,
+                preset=preset,
+                mode=mode,
+                selected_folders=[str(x) for x in selected] if selected else None,
+                latest_only=latest_only,
+            )
+            if not ok:
+                code = 409 if "đang có tiến trình" in err.lower() else 400
+                self._send_json({"error": err}, code=code)
+                return
+            self._send_json({"started": True, "status": BACKUP_JOBS.snapshot()})
+            return
+
+        if path == "/api/backup/stop":
+            stopped = BACKUP_JOBS.stop()
+            self._send_json({"stopped": stopped})
+            return
+
+        if path == "/api/backup/open-dest":
+            target = str(body.get("path", "")).strip() or str(BACKUP_JOBS.snapshot().get("dest_dir", "")).strip()
+            p = Path(target) if target else Path("")
+            if not target or not p.is_dir() or not BACKUP_JOBS.is_allowed_open_dir(p):
+                self._send_json({"error": "Thư mục sao lưu chưa tồn tại hoặc không hợp lệ."}, code=400)
+                return
+            try:
+                if sys.platform == "win32":
+                    os.startfile(str(p))  # type: ignore[attr-defined]
+                self._send_json({"ok": True})
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, code=500)
             return
 
         self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
