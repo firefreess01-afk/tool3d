@@ -170,7 +170,9 @@ def export_web_pbr_glb_universal(
     roughness: float = 0.90,
     specular_ior: float = 0.12,
     metallic: float = 0.0,
+    metal_mask: bool = False,
     bake_normal: bool = True,
+    normal_size: int = 0,
     logger: logging.Logger | None = None,
 ) -> dict[str, Any]:
     """Build lightweight Web PBR `.glb` (meters, Y-Up, Diffuse + Normal + AO) via Blender 5.x.
@@ -211,10 +213,14 @@ def export_web_pbr_glb_universal(
             "--metrics-out",
             str(metrics_path),
         ]
+        if metal_mask:
+            cmd.append("--metal-mask")
         if not bake_ao:
             cmd.append("--no-ao")
         if not bake_normal:
             cmd.append("--no-normal")
+        if normal_size > 0:
+            cmd += ["--normal-size", str(int(normal_size))]
 
         if logger:
             logger.info(

@@ -27,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from core.multiface_orchestrator import _PHOTO_EXTS, _write_final_master_obj_and_mtl
+from core.multiface_orchestrator import _PHOTO_EXTS, _write_final_master_obj_and_mtl, prepare_joint_rigid_pose
 from core.obj_transform import verify_direct_obj_against_stl
 from core.obj_view_export import export_viewer_obj_from_glb, patch_glb_double_sided
 from core.orchestrator import MS_SCRIPTS_DIR, _run_metashape_script
@@ -100,7 +100,7 @@ def similarity_transform_json(T_ms_to_master: np.ndarray, stl_metrics: dict[str,
 
 
 def _build_master(mesh_path: Path, joint: dict[str, Any], up_pose: str, out_dir: Path, target_size_mm: float,
-                  mf_cfg: dict[str, Any], logger: Any) -> dict[str, Any]:
+                  mf_cfg: dict[str, Any], logger: Any, axes: np.ndarray | None = None) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     return build_synthetic_master_from_joint_mesh(
         joint_mesh_path=mesh_path,
@@ -113,7 +113,52 @@ def _build_master(mesh_path: Path, joint: dict[str, Any], up_pose: str, out_dir:
         smooth_iterations=int(mf_cfg.get("photo_only_rigid_smooth_iterations", 2)),
         fill_hole_mm=float(mf_cfg.get("photo_only_rigid_fill_hole_mm", 60.0)),
         frame="pca",
+        axes=axes,
+        max_faces=int(mf_cfg.get("photo_only_rigid_max_faces", 600000)),
     )
+
+
+def _prepare_mannequin(mesh_path: Path, joint: dict[str, Any], work_dir: Path, logger: Any
+                       ) -> tuple[Path, np.ndarray | None, dict[str, Any] | None]:
+    """Upright axes, stand pole removed, mannequin cut faces flattened; on failure the mesh and the default frame are kept."""
+    import open3d as o3d
+
+    from core.mannequin_frame import cut_stand_pole, flatten_end_caps, upright_axes
+
+    mesh = o3d.io.read_triangle_mesh(str(mesh_path))
+    axes = upright_axes(joint["cameras_json"], np.asarray(mesh.vertices).mean(axis=0))
+    if axes is None:
+        logger.warning("Mannequin: photos do not agree on a vertical -> default frame, stand kept.")
+        return mesh_path, None, None
+    mesh, pole = cut_stand_pole(mesh, axes, logger)
+    flatten_end_caps(mesh, axes, logger)
+    out = work_dir / "mesh_no_stand.ply"
+    o3d.io.write_triangle_mesh(str(out), mesh, write_ascii=False)
+    return out, axes, pole
+
+
+def _consensus_mesh(mesh_path: Path, joint: dict[str, Any], work_dir: Path, metashape_exe: Path, timeout: int,
+                    bad: list[str], logger: Any) -> tuple[Path, dict[str, Any]]:
+    """Closed mesh from depth samples that photos agree on; on failure the mesh handed in is kept."""
+    from core.depth_consensus import consensus_mesh
+
+    depth_dir = work_dir / "depth_tiff"
+    try:
+        _run_metashape_script(
+            metashape_exe=metashape_exe, script_path=MS_SCRIPTS_DIR / "ms_depth_export.py",
+            script_args=["--project", str(joint["project_psx"]), "--out-dir", str(depth_dir),
+                         *(["--exclude", *bad] if bad else [])],
+            timeout_seconds=timeout, logger=logger)
+        out = work_dir / "mesh_consensus.ply"
+        info = consensus_mesh(depth_dir, Path(joint["cameras_json"]), mesh_path, out, logger=logger)
+        if not 0.97 < info["size_ratio"] < 1.03:
+            raise RuntimeError(f"size changed x{info['size_ratio']}")
+        return out, info
+    except Exception as exc:
+        logger.warning("Consensus mesh skipped (%s)", exc)
+        return mesh_path, {"error": str(exc)}
+    finally:
+        shutil.rmtree(depth_dir, ignore_errors=True)  # hundreds of MB, rebuilt from the project when needed
 
 
 def _audit(master_stl: Path, T_ms_to_master: np.ndarray, cameras_json: Path, min_iou: float, logger: Any) -> dict[str, Any]:
@@ -205,16 +250,23 @@ def run_photo_only_rigid_pipeline(
                 out_dir=work_dir / p["pose_id"] / "masks_aligned_raw", logger=logger,
             )
     joint: dict[str, Any] | None
+    jspec = single_pose_spec(poses_spec[0]) if len(poses_spec) == 1 else prepare_joint_rigid_pose(poses_spec, work_dir)
+    if jspec is not None and jspec.get("masks_dir"):
+        jspec["no_volumetric_masks"] = not bool(mf_cfg.get("photo_only_rigid_volumetric_masks", True))
+        if bool(mf_cfg.get("photo_only_rigid_turntable_dots", False)):
+            from core.align_masks import build_dot_match_masks
+
+            jspec["match_masks_dir"] = build_dot_match_masks(jspec, work_dir / "masks_match", logger=logger)
     if len(poses_spec) == 1:
         joint = _try_joint_alignment(
             poses_spec, work_dir, metashape_exe, ms_cfg, mf_cfg, depth_downscale, face_count,
-            ms_timeout, state, resume, logger, jspec=single_pose_spec(poses_spec[0]),
+            ms_timeout, state, resume, logger, jspec=jspec,
         )
     else:
         joint = _try_joint_alignment(
             poses_spec, work_dir, metashape_exe, ms_cfg, mf_cfg, depth_downscale, face_count,
-            ms_timeout, state, resume, logger,
-        )
+            ms_timeout, state, resume, logger, jspec=jspec,
+        ) if jspec is not None else None
         if joint is None and bool(mf_cfg.get("photo_only_rigid_chunk_fallback", True)):
             logger.info("Joint alignment failed -> trying per-pose chunks + Align/Merge Chunks.")
             joint = _try_chunk_merge_alignment(
@@ -316,7 +368,37 @@ def run_photo_only_rigid_pipeline(
                 final_mesh = trimmed
             except Exception as exc:
                 logger.warning("Hull trim skipped (%s)", exc)
-        m2 = _build_master(final_mesh, joint, up_pose, work_dir, target_size_mm, mf_cfg, logger)
+        if bool(mf_cfg.get("photo_only_rigid_consensus_mesh", False)):
+            final_mesh, master_m["consensus_mesh"] = _consensus_mesh(final_mesh, joint, work_dir, metashape_exe, ms_timeout,
+                                                                    (master_m.get("camera_consensus") or {}).get("bad") or [], logger)
+        cavity = float(mf_cfg.get("photo_only_rigid_cavity_smooth", 0.0) or 0.0)
+        if cavity > 0 and hull_path:
+            try:
+                import open3d as o3d
+
+                from core.cavity_smooth import smooth_cavity
+
+                cav_mesh = o3d.io.read_triangle_mesh(str(final_mesh))
+                pts_npy = work_dir / "mesh_consensus.npy"
+                trusted = np.load(str(pts_npy)) if final_mesh == pts_npy.with_suffix(".ply") else None
+                master_m["cavity_smooth"] = smooth_cavity(cav_mesh, Path(hull_path), cavity, logger, trusted=trusted)
+                final_mesh = work_dir / "mesh_cavity_smooth.ply"
+                o3d.io.write_triangle_mesh(str(final_mesh), cav_mesh, write_ascii=False)
+            except Exception as exc:
+                logger.warning("Cavity smoothing skipped (%s)", exc)
+        axes = None
+        if bool(mf_cfg.get("photo_only_rigid_mannequin", False)):
+            final_mesh, axes, master_m["stand_pole"] = _prepare_mannequin(final_mesh, joint, work_dir, logger)
+        elif bool(mf_cfg.get("photo_only_rigid_upright", False)):
+            import open3d as o3d
+
+            from core.mannequin_frame import upright_axes
+
+            center = np.asarray(o3d.io.read_triangle_mesh(str(final_mesh)).vertices).mean(axis=0)
+            axes = upright_axes(joint["cameras_json"], center,
+                                labels={s for s, p in joint["spec"]["members"].items() if p == up_pose})
+            logger.info("Upright frame from the photos of %s: %s", up_pose, "ok" if axes is not None else "undetermined, default frame")
+        m2 = _build_master(final_mesh, joint, up_pose, work_dir, target_size_mm, mf_cfg, logger, axes=axes)
         master_m.update(m2)
         master_m["mesh_source"] = str(final_mesh)
         master_m["alignment_detail"] = joint["detail"]
@@ -331,6 +413,18 @@ def run_photo_only_rigid_pipeline(
     if cons_bad:
         audit["consensus_bad_cameras"] = list(cons_bad)
         audit["bad_cameras"] = sorted(set(audit.get("bad_cameras", [])) | set(cons_bad))
+    if bool(mf_cfg.get("photo_only_rigid_soft_reject", False)):
+        # Mosaic favours the closest photo, even an out-of-focus one: engraved text fades there
+        from core.photo_sharpness import coverage_safe_soft_cameras, score_cameras
+
+        cams = json.loads(Path(joint["cameras_json"]).read_text(encoding="utf-8"))["cameras"]
+        soft, soft_info = coverage_safe_soft_cameras(
+            synth_stl, joint["cameras_json"], T_ms_to_master, score_cameras([c for c in cams if c.get("aligned")]),
+            ratio=float(mf_cfg.get("rigid_soft_camera_ratio", 0.5)),
+            min_sharp_views=int(mf_cfg.get("rigid_soft_camera_min_sharp_views", 2)), exclude=audit.get("bad_cameras", []))
+        audit["soft_cameras"] = {"dropped": soft, **soft_info}
+        audit["bad_cameras"] = sorted(set(audit.get("bad_cameras", [])) | set(soft))
+        logger.info("Soft photos kept out of the texture: %s", ", ".join(soft) or "none")
     audit["allow_bulk_disable"] = True  # the script still keeps >= 6 cameras
     cam_iou_json = work_dir / "camera_iou.json"
     cam_iou_json.write_text(json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -385,6 +479,11 @@ def run_photo_only_rigid_pipeline(
             if not eroded_dir.exists() or not any(eroded_dir.glob("*")):
                 for src in src_dirs:  # labels are unique across poses -> one shared folder
                     erode_masks_directory(src, eroded_dir, erode_px=erode_px, logger=logger)
+                if master_m.get("stand_pole"):
+                    from core.mannequin_frame import mask_out_pole
+
+                    n_pole = mask_out_pole(eroded_dir, joint["cameras_json"], master_m["stand_pole"])
+                    logger.info("Mannequin stand: pole blacked out in %d texture masks.", n_pole)
     tf_json = similarity_transform_json(T_ms_to_master, orig_metrics, work_dir / "T_ms_to_master.json")
     tex_obj = work_dir / "tex_rigid.obj"
     tex_m_path = work_dir / "ms_rigid_tex_metrics.json"
@@ -400,6 +499,8 @@ def run_photo_only_rigid_pipeline(
         "--transform-json", str(tf_json),
         "--disable-cameras-json", str(cam_iou_json),
     ]
+    if bool(ms_cfg.get("calibrate_colors", False)):
+        args.append("--calibrate-colors")
     if eroded_dir is not None:
         args.extend(["--eroded-masks-dir", str(eroded_dir)])
     _run_metashape_script(
@@ -446,8 +547,12 @@ def run_photo_only_rigid_pipeline(
                 target_faces=int(ms_cfg.get("web_glb_target_faces", 250000)),
                 tex_size=web_tex,
                 bake_ao=bool(ms_cfg.get("web_glb_bake_ao", True)),
-                roughness=0.75,
-                specular_ior=0.25,
+                roughness=float(ms_cfg.get("web_glb_roughness") or 0.75),
+                metallic=float(ms_cfg.get("web_glb_metallic") or 0.0),
+                metal_mask=bool(ms_cfg.get("web_glb_metal_mask", False)),
+                specular_ior=0.25 if ms_cfg.get("web_glb_specular") is None else float(ms_cfg["web_glb_specular"]),
+                bake_normal=bool(ms_cfg.get("web_glb_bake_normal", True)),
+                normal_size=int(ms_cfg.get("web_glb_normal_size") or 0),
                 logger=logger,
             )
         else:
@@ -524,7 +629,7 @@ def run_photo_only_rigid_pipeline(
         },
         "alignment": {"detail": joint["detail"], "metrics": joint.get("align_metrics")},
         "stage2_rigid_master": master_m,
-        "silhouette_audit": {k: audit.get(k) for k in ("audited_cameras", "median_iou", "min_iou", "bad_cameras")},
+        "silhouette_audit": {k: audit.get(k) for k in ("audited_cameras", "median_iou", "min_iou", "bad_cameras", "soft_cameras")},
         "stage1_stl_reference": orig_metrics,
         "stage4_texture_projection": tex_metrics,
         "stage5_verification": verif,

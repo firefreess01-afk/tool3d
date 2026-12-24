@@ -12,6 +12,15 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+# Shiny objects without a scan: photos tied by turntable dots, full-resolution depth, mesh from agreed points
+_SHINY_GEOMETRY = {
+    "photo_only_rigid_turntable_dots": True, "photo_only_rigid_volumetric_masks": False,
+    "photo_only_rigid_depth_downscale": 1, "photo_only_rigid_consensus_mesh": True,
+    "photo_only_rigid_cavity_smooth": 0.04, "photo_only_rigid_smooth_iterations": 6,
+    "photo_only_rigid_max_faces": 1000000, "photo_only_rigid_max_uv_faces": 600000,
+    "photo_only_rigid_upright": True, "photo_only_rigid_soft_reject": True,
+}
+
 PRESETS: list[dict[str, Any]] = [
     # ------------------------------------------------------------------ rigid
     {
@@ -79,11 +88,25 @@ PRESETS: list[dict[str, Any]] = [
                 "Nhập chiều dài thật và độ dày (lược nhôm ~1,3 mm).",
     },
     {
-        "id": "shiny", "group": "Cứng", "label": "Bóng / phản chiếu",
-        "examples": "chai, chảo, kim loại bóng, gỗ sơn mài, gốm men",
+        "id": "metal", "group": "Cứng", "label": "Kim loại sáng (nhôm, inox)",
+        "examples": "ca, cốc nhôm, cà mèn, bi đông, hộp nhôm",
         "stl_mode": "rigid-multiface", "nostl_mode": "photo-only-rigid", "erode_px": 6,
-        "config": {}, "status": "interim",
-        "note": "Chạy như vật cứng; bước lọc vệt lóa khi tô màu đang làm.",
+        "config": {"multiface": _SHINY_GEOMETRY,
+                   "metashape": {"web_glb_texture_size": 8192, "web_glb_normal_size": 4096, "web_glb_target_faces": 300000,
+                                 "web_glb_metallic": 0.6, "web_glb_roughness": 0.5, "web_glb_metal_mask": True}},
+        "status": "interim",
+        "note": "Như Bóng / phản chiếu, thêm ánh kim loại cho chỗ sáng xám (quai quấn dây, sơn vẫn nhám). "
+                "Lòng cốc thiếu số đo được nội suy theo độ dày vách. Chạy lâu hơn (độ sâu độ phân giải đầy đủ).",
+    },
+    {
+        "id": "shiny", "group": "Cứng", "label": "Bóng / phản chiếu",
+        "examples": "chai, chảo, gỗ sơn mài, gốm men",
+        "stl_mode": "rigid-multiface", "nostl_mode": "photo-only-rigid", "erode_px": 6,
+        "config": {"multiface": _SHINY_GEOMETRY,
+                   "metashape": {"web_glb_texture_size": 8192, "web_glb_normal_size": 4096, "web_glb_target_faces": 300000}},
+        "status": "interim",
+        "note": "Nên dán chấm trắng lên bàn xoay: ảnh được ghép nhờ các chấm (chụp mọi vòng của tư thế 1 trong 1 lần đặt). "
+                "Vật rỗng: chụp thêm một vòng nhìn thẳng vào lòng. Bước lọc vệt lóa khi tô màu đang làm.",
     },
     {
         "id": "transparent", "group": "Cứng", "label": "Trong suốt",
@@ -105,16 +128,22 @@ PRESETS: list[dict[str, Any]] = [
         "examples": "áo bà ba, áo dài, quần áo, áo len",
         "stl_mode": "rigid", "nostl_mode": "photo-only-rigid", "erode_px": 6,
         "config": {"multiface": {"photo_only_rigid_fill_hole_mm": 0, "photo_only_rigid_smooth_iterations": 2,
-                                 "photo_only_rigid_mask_erode_px": 6}},
+                                 "photo_only_rigid_mask_erode_px": 6, "photo_only_rigid_mannequin": True,
+                                 "photo_only_rigid_max_faces": 1500000, "photo_only_rigid_max_uv_faces": 1500000},
+                   "metashape": {"calibrate_colors": True, "web_glb_texture_size": 8192, "web_glb_normal_size": 4096,
+                                 "web_glb_target_faces": 500000, "web_glb_roughness": 1.0, "web_glb_specular": 0.0}},
         "status": "ready",
-        "note": "1 tư thế quanh manocanh; mask chỉ lấy áo (bỏ manocanh, chân đế); giữ hở cổ, tay, gấu.",
+        "note": "1 tư thế quanh manocanh. Mask giữ cả manocanh; trụ đỡ tự cắt. "
+                "Kích thước = cạnh dài nhất sau khi cắt trụ (thường từ cổ manocanh đến đầu ngón tay).",
     },
     {
         "id": "mannequin-hard", "group": "Mặc manocanh", "label": "Áo đen / thiếu góc trên-dưới",
         "examples": "áo bà ba đen, áo dài, quần chụp thiếu góc",
         "stl_mode": "rigid", "nostl_mode": "photo-only-rigid", "erode_px": 6,
         "config": {"multiface": {"photo_only_rigid_fill_hole_mm": 0, "photo_only_rigid_smooth_iterations": 3,
-                                 "photo_only_rigid_mask_erode_px": 6, "photo_only_rigid_depth_downscale": 1}},
+                                 "photo_only_rigid_mask_erode_px": 6, "photo_only_rigid_depth_downscale": 1,
+                                 "photo_only_rigid_mannequin": True},
+                   "metashape": {"web_glb_roughness": 1.0, "web_glb_specular": 0.0}},
         "status": "interim",
         "note": "Áo đen ít điểm khớp: phơi sáng đủ, mask sạch. Dựng phần thiếu từ viền đang làm.",
     },

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from core.backup_export import (
@@ -150,6 +152,34 @@ def test_discover_groups_latest_version(tmp_path: Path):
     assert by_name["output_43-D.21_metashape_r3_20261219"]["is_latest"] is True
     assert by_name["output_43-D.21_metashape_r1_20261218"]["is_latest"] is False
     assert by_name["output_99_metashape_r1_20261221"]["is_latest"] is True
+
+
+def test_made_date_from_report_and_fallback(tmp_path: Path):
+    ws = tmp_path / "ws"
+    od = _make_fake_output(ws, "output_T1_metashape_r1_20261221", "T1")
+    made = datetime(2026, 12, 21, 16, 4, 5, tzinfo=timezone.utc)
+    (od / "report.json").write_text(
+        json.dumps({"status": "SUCCESS", "completed_at": made.isoformat(), "total_elapsed_sec": 253.62}), encoding="utf-8"
+    )
+    (od / "work" / "state.json").write_text('{"resumed_count": 3}', encoding="utf-8")
+    # No date in report.json -> date of the newest deliverable, flagged as approximate
+    od2 = _make_fake_output(ws, "output_T2_metashape_r1_20261221", "T2")
+    old = datetime(2026, 11, 5, 9, 30).timestamp()
+    for fp in od2.glob("*_textured.*"):
+        os.utime(fp, (old, old))
+
+    by_name = {p["folder_name"]: p for p in discover_backup_projects(ws)["projects"]}
+    p1, p2 = by_name[od.name], by_name[od2.name]
+    assert p1["made_at_str"] == made.astimezone().strftime("%d/%m/%Y %H:%M")
+    assert (p1["made_source"], p1["made_elapsed_sec"], p1["made_resumed"]) == ("report", 253.6, True)
+    assert p2["made_at_str"] == "05/11/2026 09:30"
+    assert (p2["made_source"], p2["made_elapsed_sec"], p2["made_resumed"]) == ("file", None, False)
+
+    dest = tmp_path / "dest"
+    res = run_backup_batch(ws, dest, preset="deliver_only", mode="folder")
+    assert {r["made_at_str"] for r in res["results"]} == {p1["made_at_str"], p2["made_at_str"]}
+    manifest = json.loads((dest / od.name / "BACKUP_MANIFEST.json").read_text(encoding="utf-8"))
+    assert manifest["made_at"] == p1["made_at"]
 
 
 def test_export_zip_store_and_folder_incremental(tmp_path: Path):

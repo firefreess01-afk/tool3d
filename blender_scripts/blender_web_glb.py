@@ -32,9 +32,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--target-faces", type=int, default=200000, help="Target triangle count for web GLB")
     p.add_argument("--texture-size", type=int, default=4096, help="Baked PBR texture size (px)")
     p.add_argument("--no-ao", action="store_true", help="Skip Ambient Occlusion map baking")
+    p.add_argument("--normal-size", type=int, default=0, help="Normal map size in px (0 = --texture-size)")
     p.add_argument("--no-normal", action="store_true",
                    help="Skip the Normal map (flat plates: the bake ray-casts a saw-tooth onto thin edge walls)")
     p.add_argument("--metallic", type=float, default=0.0, help="Principled BSDF Metallic (bare metal plates ~0.5)")
+    p.add_argument("--metal-mask", action="store_true",
+                   help="Metal only where the photo colour is bright and grey; dark or coloured parts (cord, paint) stay matte")
     p.add_argument("--roughness", type=float, default=0.90, help="Principled BSDF Roughness (0.95+ for matte cloth)")
     p.add_argument("--specular-ior", type=float, default=0.12, help="Principled BSDF Specular IOR Level (0.03-0.05 for matte cloth)")
     p.add_argument("--metrics-out", type=str, default="", help="Optional output metrics JSON path")
@@ -80,6 +83,76 @@ def _ensure_gltf_ao_node_group():
     return grp
 
 
+def _bake_openness(nt, scene, web_obj, size: int = 1024):
+    """Occlusion over the whole object size (the exported AO map only looks 10 mm away, so the inside of a
+    cup counts as open there). Only steers the metal mask; not exported."""
+    img = bpy.data.images.new("WebOpenness", width=size, height=size, alpha=False)
+    img.colorspace_settings.name = "Non-Color"
+    node = nt.nodes.new("ShaderNodeTexImage")
+    node.image = img
+    nt.nodes.active = node
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("WebWorld")
+    light, bake = scene.world.light_settings, scene.render.bake
+    old = light.distance, bake.use_selected_to_active
+    light.distance, bake.use_selected_to_active = 2.0 * max(web_obj.dimensions), False
+    scene.cycles.samples = 32
+    hidden = [o for o in scene.objects if o is not web_obj and not o.hide_render]
+    for o in hidden:  # the master lies on the same surface and would shade every point
+        o.hide_render = True
+    try:
+        _select_only([web_obj], active=web_obj)
+        bpy.ops.object.bake(type="AO")
+    finally:
+        light.distance, bake.use_selected_to_active = old
+        nt.nodes.remove(node)
+        for o in hidden:
+            o.hide_render = False
+    return img
+
+
+def _metal_mask_nodes(nt, bsdf, diff_img, open_img, metallic: float, roughness: float, size: int = 2048) -> float:
+    """Metallic / Roughness texture from the photo colour (glTF: G = roughness, B = metallic).
+
+    Closed-in places (inside of a cup) fade to non-metal: a viewer has nothing for them to reflect and they
+    would turn black with bright stains, while the photo colour already holds their real light."""
+    import numpy as np
+
+    def pixels(img) -> "np.ndarray":
+        # Read the image itself: a copy() of a freshly baked image comes back black.
+        w, h = img.size
+        a = np.empty(w * h * 4, dtype=np.float32)
+        img.pixels.foreach_get(a)
+        a = a.reshape(h, w, 4)[..., :3]
+        k = min(w, h) // size
+        if k > 1 and w == h == k * size:
+            return a.reshape(size, k, size, k, 3).mean((1, 3))
+        return a[(np.arange(size) * h // size)[:, None], (np.arange(size) * w // size)[None, :]]
+
+    rgb = pixels(diff_img)
+    hi, lo = rgb.max(-1), rgb.min(-1)
+    m = np.clip((hi - 0.25) / 0.2, 0, 1) * np.clip((0.45 - (hi - lo) / np.maximum(hi, 1e-3)) / 0.25, 0, 1)
+    m = m * np.clip((pixels(open_img)[..., 0] - 0.55) / 0.25, 0, 1)
+    for ax in (0, 1):  # box blur: material changes over ~0.3 % of the page, not per scratch
+        m = sum(np.roll(m, k, axis=ax) for k in range(-3, 4)) / 7.0
+    out = np.ones((size, size, 4), dtype=np.float32)
+    out[..., 1] = 0.85 - (0.85 - roughness) * m
+    out[..., 2] = metallic * m
+    img = bpy.data.images.new("WebMetalRough", width=size, height=size, alpha=False)
+    img.colorspace_settings.name = "Non-Color"
+    img.pixels.foreach_set(out.ravel())
+    img.update()
+    img.pack()
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    sep = nt.nodes.new("ShaderNodeSeparateColor")
+    nt.links.new(tex.outputs["Color"], sep.inputs["Color"])
+    nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+    nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+    print(f"[BLENDER] Metal mask: {100 * float(m.mean()):.0f}% of the page is bare metal.", flush=True)
+    return float(m.mean())
+
+
 def _select_only(objs: list, active=None) -> None:
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
@@ -93,6 +166,7 @@ def _select_only(objs: list, active=None) -> None:
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     t0 = time.time()
+    metal_share = None  # share of the texture page treated as bare metal; 0 with --metal-mask means it failed
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
 
@@ -266,7 +340,8 @@ def main(argv: list[str]) -> int:
         # 2. Bake Tangent-Space Normal Map (only meaningful when decimated from high-res)
         if need_decimate and not args.no_normal:
             try:
-                norm_img = bpy.data.images.new("WebNormal", width=tex_size, height=tex_size, alpha=False)
+                norm_size = min(tex_size, args.normal_size) if args.normal_size > 0 else tex_size
+                norm_img = bpy.data.images.new("WebNormal", width=norm_size, height=norm_size, alpha=False)
                 norm_img.colorspace_settings.name = "Non-Color"
                 norm_tex = nt.nodes.new("ShaderNodeTexImage")
                 norm_tex.image = norm_img
@@ -274,7 +349,7 @@ def main(argv: list[str]) -> int:
                 scene.cycles.samples = 4
                 scene.render.bake.normal_space = "TANGENT"
                 _select_only([master_obj, web_obj], active=web_obj)
-                print(f"[BLENDER] Baking {tex_size}px Normal map...", flush=True)
+                print(f"[BLENDER] Baking {norm_size}px Normal map...", flush=True)
                 bpy.ops.object.bake(type="NORMAL")
                 norm_map = nt.nodes.new("ShaderNodeNormalMap")
                 nt.links.new(norm_tex.outputs["Color"], norm_map.inputs["Color"])
@@ -303,6 +378,11 @@ def main(argv: list[str]) -> int:
                 baked_maps.append("OcclusionMap")
             except Exception as exc:
                 print(f"[BLENDER WARN] OcclusionMap bake skipped: {exc}", flush=True)
+
+        if args.metal_mask and args.metallic > 0:
+            open_img = _bake_openness(nt, scene, web_obj)
+            metal_share = _metal_mask_nodes(nt, bsdf, diff_img, open_img, float(args.metallic), float(args.roughness))
+            baked_maps.append("MetalRoughMap")
 
         export_obj = web_obj
     else:
@@ -341,6 +421,7 @@ def main(argv: list[str]) -> int:
         "texture_size": tex_size,
         "texture_format": "JPEG",
         "baked_maps": baked_maps,
+        "metal_share": metal_share,
         "size_mb": size_mb,
         "elapsed_seconds": elapsed,
     }

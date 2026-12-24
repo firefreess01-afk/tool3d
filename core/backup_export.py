@@ -381,11 +381,52 @@ def _read_report_meta(out_dir: Path) -> dict[str, Any]:
         return {
             "status": str(data.get("status", "")),
             "artifact_type": str(data.get("artifact_type", "")),
-            "completed_at": str(data.get("completed_at", "")),
+            "completed_at": str(data.get("completed_at") or ""),
+            "total_elapsed_sec": data.get("total_elapsed_sec"),
             "inputs": data.get("inputs", {}),
         }
     except Exception:
         return {}
+
+
+def project_made_info(out_dir: Path, rep_meta: dict[str, Any]) -> dict[str, Any]:
+    """When the model was built (this machine's local time) and how long the run took.
+
+    `report.json` is the source, since it survives copying the folder to another machine. Without it the
+    date falls back to the newest `*_textured.*` file and `made_source` is "file".
+    `made_resumed`: the duration only covers the last run (earlier stages were reused by --resume).
+    """
+    made: datetime | None = None
+    source = "report"
+    try:
+        made = datetime.fromisoformat(str(rep_meta.get("completed_at") or "").replace("Z", "+00:00")).astimezone()
+    except (ValueError, OSError, OverflowError):
+        source = "file"
+        mtimes = []
+        for fp in [*out_dir.glob("*_textured.glb"), *out_dir.glob("*_textured.obj")] or [out_dir]:
+            try:
+                mtimes.append(fp.stat().st_mtime)
+            except OSError:
+                pass
+        if mtimes:
+            made = datetime.fromtimestamp(max(mtimes)).astimezone()
+
+    try:
+        elapsed = round(float(rep_meta.get("total_elapsed_sec")), 1)
+    except (TypeError, ValueError):
+        elapsed = None
+    try:
+        state = json.loads((out_dir / "work" / "state.json").read_text(encoding="utf-8"))
+        resumed = int(state.get("resumed_count") or 0) > 0
+    except (OSError, ValueError, TypeError, AttributeError):
+        resumed = False
+    return {
+        "made_at": made.isoformat(timespec="seconds") if made else "",
+        "made_at_str": made.strftime("%d/%m/%Y %H:%M") if made else "",
+        "made_source": source,
+        "made_elapsed_sec": elapsed,
+        "made_resumed": resumed,
+    }
 
 
 def get_disk_free_gb(path: Path) -> float | None:
@@ -527,6 +568,7 @@ def discover_backup_projects(
             "artifact_type": rep_meta.get("artifact_type", ""),
             "status": rep_meta.get("status", "UNKNOWN"),
             "completed_at": rep_meta.get("completed_at", ""),
+            **project_made_info(d, rep_meta),
             "mtime": latest_mtime,
             "mtime_str": datetime.fromtimestamp(latest_mtime).strftime("%Y-%m-%d %H:%M"),
             "raw_bytes": raw_bytes,
@@ -613,6 +655,7 @@ def _build_manifest(
         "artifact_id": parsed["artifact_id"],
         "rev": parsed["rev"],
         "date": parsed["date"],
+        **project_made_info(out_dir, rep_meta),
         "preset": preset,
         "mode": mode,
         "original_inputs": rep_meta.get("inputs", {}),
@@ -913,6 +956,7 @@ def run_backup_batch(
             progress_cb=_pcb,
             cancel_event=cancel_event,
         )
+        res.update({k: proj[k] for k in ("made_at", "made_at_str", "made_elapsed_sec")})
         results.append(res)
         if res.get("status") == "cancelled":
             cancelled = True
@@ -1223,7 +1267,7 @@ def _cli(argv: list[str] | None = None) -> int:
     if args.dry_run:
         for p in scan["projects"]:
             tag = "LATEST" if p["is_latest"] else f"OLD-r{p['rev']}"
-            print(f"  [{tag:6s}] {p['folder_name']:44s} {p['raw_mb']:7.1f} MB -> {p['backup_mb']:6.1f} MB ({p['file_count']} files)")
+            print(f"  [{tag:6s}] {p['folder_name']:44s} {p['raw_mb']:7.1f} MB -> {p['backup_mb']:6.1f} MB ({p['file_count']} files) | {p['made_at_str']}")
         return 0
 
     dest_dir = Path(args.dest) if args.dest else (root.parent / "backup_3d_ready")

@@ -974,6 +974,7 @@
             <tr>
               <th style="width:36px;"><input type="checkbox" id="backupCheckAll" onchange="toggleBackupAllVisible(this.checked)" /></th>
               <th>Thư mục output</th>
+              <th title="Lúc dựng xong mô hình và thời gian máy chạy (theo report.json)">Ngày làm</th>
               <th>Thành phần giữ lại</th>
               <th style="text-align:right;">Gốc</th>
               <th style="text-align:right;">Sao lưu</th>
@@ -981,7 +982,7 @@
             </tr>
           </thead>
           <tbody id="backupTableBody">
-            <tr><td colspan="6" class="hint" style="text-align:center; padding:18px;">Đang quét các thư mục output_*...</td></tr>
+            <tr><td colspan="7" class="hint" style="text-align:center; padding:18px;">Đang quét các thư mục output_*...</td></tr>
           </tbody>
         </table>
       </div>
@@ -2252,6 +2253,27 @@ function _fmtBytesMB(bytes) {
   return `${mb.toFixed(1)} MB`;
 }
 
+function _fmtDuration(sec) {
+  const s = Math.round(Number(sec) || 0);
+  if (s <= 0) return '';
+  if (s < 60) return `${s} giây`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} phút` : `${Math.floor(m / 60)} giờ ${m % 60} phút`;
+}
+
+function _backupMadeCell(p) {
+  const [day, hour] = String(p.made_at_str || '').split(' ');
+  if (!day) return '<span class="hint">Không rõ</span>';
+  const approx = p.made_source === 'file';
+  const dur = _fmtDuration(p.made_elapsed_sec);
+  const durTxt = dur ? (p.made_resumed ? `lần chạy cuối ${dur}` : `chạy ${dur}`) : '';
+  const tip = approx
+    ? 'Không có ngày trong report.json, lấy theo ngày của file kết quả'
+    : (p.made_resumed ? 'Bản này chạy tiếp (resume): thời gian chỉ tính lần chạy cuối' : 'Lúc dựng xong mô hình');
+  return `<div style="white-space:nowrap;" title="${tip}"><strong>${approx ? '~ ' : ''}${_escHtml(day)}</strong> ${_escHtml(hour || '')}</div>`
+    + (durTxt ? `<div class="hint" style="white-space:nowrap;">${durTxt}</div>` : '');
+}
+
 function applySuggestedBackupDest(path, mode) {
   const destEl = document.getElementById('backupDest');
   const modeEl = document.getElementById('backupMode');
@@ -2264,7 +2286,7 @@ async function loadBackupScan() {
   const preset = presetEl ? presetEl.value : 'post_edit';
   const tbody = document.getElementById('backupTableBody');
   if (tbody) {
-    tbody.innerHTML = '<tr><td colspan="6" class="hint" style="text-align:center; padding:18px;">Đang quét các thư mục output_*...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="hint" style="text-align:center; padding:18px;">Đang quét các thư mục output_*...</td></tr>';
   }
   try {
     const data = await api('/api/backup/scan?preset=' + encodeURIComponent(preset));
@@ -2304,7 +2326,7 @@ async function loadBackupScan() {
     renderBackupTable();
   } catch (e) {
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--err); padding:14px;">Lỗi quét output: ${_escHtml(e.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" style="color:var(--err); padding:14px;">Lỗi quét output: ${_escHtml(e.message)}</td></tr>`;
     }
   }
 }
@@ -2364,7 +2386,7 @@ function renderBackupTable() {
 
   const tbody = document.getElementById('backupTableBody');
   if (!projs.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="hint" style="text-align:center; padding:18px;">Không tìm thấy thư mục output_* nào khớp.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="hint" style="text-align:center; padding:18px;">Không tìm thấy thư mục output_* nào khớp.</td></tr>';
     updateBackupKpi();
     return;
   }
@@ -2395,8 +2417,9 @@ function renderBackupTable() {
             <strong>${_escHtml(p.folder_name)}</strong>
             ${verBadge}
           </div>
-          <div class="hint">${_escHtml(p.artifact_type || 'output')} · ${_escHtml(p.mtime_str || '')} · ${p.file_count} file</div>
+          <div class="hint">${_escHtml(p.artifact_type || 'output')} · sửa cuối ${_escHtml(p.mtime_str || '')} · ${p.file_count} file</div>
         </td>
+        <td>${_backupMadeCell(p)}</td>
         <td><div style="display:flex; gap:4px; flex-wrap:wrap;">${caps}</div></td>
         <td style="text-align:right; font-family:monospace; color:var(--muted);">${_fmtBytesMB(p.raw_bytes)}</td>
         <td style="text-align:right; font-family:monospace; font-weight:700; color:var(--accent2);">${_fmtBytesMB(p.backup_bytes)}</td>
@@ -2473,7 +2496,7 @@ function renderBackupProgress(st) {
             ${tag}
             <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${_escHtml(r.folder_name)}</span>
           </div>
-          <span style="font-family:monospace; color:var(--muted); flex-shrink:0;">${r.backup_mb} MB · ${r.elapsed_sec}s</span>
+          <span style="font-family:monospace; color:var(--muted); flex-shrink:0;">${r.made_at_str ? 'làm ' + _escHtml(r.made_at_str) + ' · ' : ''}${r.backup_mb} MB · ${r.elapsed_sec}s</span>
         </div>
       `;
     }).join('');

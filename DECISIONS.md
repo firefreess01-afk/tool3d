@@ -1,5 +1,39 @@
 # DECISIONS — quyết định quan trọng (mới nhất ở trên, vài dòng mỗi mục)
 
+## 2026-12-24 — Vật bóng, rỗng (ca nhôm 7075/KL.1234): loại "Bóng / phản chiếu" (`shiny`, photo-only-rigid) — THỬ NGHIỆM
+- **Chọn:** 5 khóa mới `multiface.photo_only_rigid_*`, mặc định chung tắt / như cũ, bật trong preset `shiny`:
+  `turntable_dots` (`core/align_masks.py`: ghép ảnh bằng vật + chấm trắng trên bàn xoay, chỉ ở tư thế 1; không thấy chấm thì tự bỏ qua),
+  `volumetric_masks: false` (không gọt lưới theo mask; vẫn còn hull trim theo đa số), `cavity_smooth: 0.04` (`core/cavity_smooth.py`: chỉ làm mịn trong lòng vật rỗng),
+  `upright` (đứng theo tư thế 1), `soft_reject` (bỏ ảnh mờ khỏi bước tô nếu còn ảnh nét; dùng lại `core/photo_sharpness.py`).
+- **Vì sao:** r1 mất quai, thành rách mà báo cáo vẫn SUCCESS. Thủ phạm: mask AI cắn mất ốp quai ở 2/164 ảnh (DSC02643, DSC02644), volumetric masks gọt xuyên cả cốc.
+  Ngoài ra ảnh chụp lòng cốc không ghép được nếu chỉ dùng vật. r3: ghép 164/164 ảnh (r1 146), IoU trung vị 0,952 (r1 0,878), chữ khắc nét như ảnh gốc.
+- **Bổ sung r4 (người dùng báo r3 nứt miệng, quai thừa mảng, đáy sứt, màu lì):**
+  - `photo_only_rigid_consensus_mesh` (`core/depth_consensus.py`, `metashape_scripts/ms_depth_export.py`): chỉ giữ điểm độ sâu được ≥ 3 ảnh khác xác nhận CÙNG PHÍA vách
+    và không bị đa số ảnh nhìn xuyên qua; chỗ thiếu lấy từ lưới Metashape; khép mặt bằng Poisson. Nguyên nhân nứt: ảnh tư thế đứng tạo "vòng ảo" dưới viền cuộn,
+    vách chỉ dày ~1,6 mm nên lưới Metashape bị xuyên thủng. Hai tư thế KHÔNG lệch nhau (đo được ~0,1 mm).
+  - `photo_only_rigid_depth_downscale: 1`: vật chỉ chiếm ~1/6 bề ngang ảnh; riêng khóa này đã hết phần lớn nứt và hiện chữ khắc trên lưới (đổi lại độ sâu lâu gấp ~3).
+  - `cavity_smooth` khi có điểm tin cậy: lòng vật = mặt ngoài trừ độ dày vách nội suy (không làm mịn ụ giả nữa), làm mịn dọc theo vành miệng. **Lòng cốc nửa dưới là nội suy, không phải số đo.**
+  - Loại mới `metal` (tách khỏi `shiny`): GLB 8K + `web_glb_metal_mask` (chỗ sáng xám = kim loại 0,6 / nhám 0,5; quai, sơn và chỗ kín như lòng cốc giữ nhám.
+    Mức 0,9 / 0,42 đã thử, bỏ: lộ nhiễu độ sâu thành vết búa, lòng cốc đen). GLB 4K cũ mất ~1/3 độ nét, vật liệu phi kim làm nhôm trông như vôi.
+  - Đã thử, bỏ: lọc độ sâu rồi để Metashape dựng lưới (hết vòng ảo nhưng khe nứt rộng thêm).
+- **Đã thử, bỏ:** ghép bằng cả nền (164/164 nhưng nhiều ảnh nhảy sai chỗ, tới 90°); tự vá mask bị cắn (lấp cả nền tối cạnh quai, và không cần khi đã tắt gọt);
+  Poisson trên chính lưới đã nứt (thêm lỗi; r4 dùng Poisson trên điểm đã kiểm chéo thì được).
+- **Xét lại trước 2027-02-15:** kiểm trên ≥ 2 vật bóng nữa rồi cân nhắc bật cho `rigid-flip`, `plain`, `small`.
+
+## 2026-12-22 — Áo trên manocanh: dựng đứng + cắt trụ (`multiface.photo_only_rigid_mannequin`)
+- **Chọn:** `core/mannequin_frame.py`, bật trong preset `mannequin` và `mannequin-hard`, mặc định chung tắt. Trục đứng lấy từ chiều cầm máy (EXIF) của mọi ảnh,
+  mặt trước = ảnh đầu tiên; trụ đỡ = đoạn thẳng mảnh dài thò xuống dưới thân, cắt tại chỗ nối đế; trụ cũng bị che trong mask texture.
+  Preset `mannequin` thêm `metashape.calibrate_colors` (cân sáng giữa các ảnh, không đổi cân trắng) và GLB texture 8K.
+- **Vì sao:** áo len 1582-D387 r1 ra lộn ngược (khung PCA), trụ thành gai và lọt vào cạnh dài nhất dùng tính tỉ lệ. r3: đứng thẳng, hết trụ,
+  chênh sáng áo trước/sau 23 → 15 mức.
+- **Bổ sung r4 (hết vẻ "nhựa chảy"):** GLB vải không phản chiếu (`web_glb_specular: 0`, `web_glb_roughness: 1`; trước 0,25/0,75 phủ bóng và viền trắng ở góc xiên);
+  lưới master 1,5 triệu mặt (`photo_only_rigid_max_faces`, `..._max_uv_faces`): lưới gốc 2,75 triệu mặt có vân móc thật, giảm còn 300 nghìn thì vân thành gợn;
+  GLB 500 nghìn mặt + normal map 4K; `flatten_end_caps` làm phẳng mặt cắt đùi / cổ manocanh. Làm mịn thêm (60–150 vòng Taubin) đã thử, bỏ: xóa vân móc thật.
+  Kiểm tra GLB phải render có ánh sáng; render phẳng (chỉ màu) không lộ lỗi vật liệu và lưới.
+- **Đã thử, bỏ:** căn ảnh dùng cả nền phòng (r2). Căn đủ 80/80 ảnh thay vì 76, nhưng 4 ảnh chụp từ dưới lệch nhẹ so với manocanh, volumetric mask
+  gọt khuyết gấu áo; IoU 0,966 → 0,960. Bỏ điểm nền rồi tối ưu lại camera không cứu được (0,959).
+- **Xét lại trước 2027-02-15:** kiểm trên ≥ 2 áo manocanh nữa; `mannequin-hard` chưa chạy thật với khóa này.
+
 ## 2026-12-22 — Loại hiện vật "Tấm cứng mỏng 2 mặt" (`plate-2side`, photo-only-thin) — THỬ NGHIỆM
 - **Chọn:** lược nhôm 7330 KL.1448 (160 mm, răng 1,3 mm, khe 1,5 mm) chạy photo-only-thin với 4 khóa mới, mặc định tắt / như cũ:
   `thin_ortho_size` (đường bao 2048 px thay 768), `thin_outline_refine` (`core/outline_refine.py`: ghép 2 mặt theo đường bao ở độ phân giải đầy đủ, góc/tỉ lệ liên tục),

@@ -862,7 +862,7 @@ def fuse_two_halves_screened_poisson(
         "faces": int(len(fused.triangles)),
         "boundary_vertices": int(len(b_verts)),
         "closed_no_holes": bool(len(b_verts) == 0),
-        "watertight": bool(fused.is_watertight()),
+        "watertight": is_closed(fused),
         "size_mm": size_mm,
         "poisson_depth": int(poisson_depth),
         "input_points_used": int(len(pts_all)),
@@ -935,6 +935,12 @@ def render_merge_diagnostic_png(
         grid.paste(im, ((i % 2) * 600, (i // 2) * 480))
     out_png.parent.mkdir(parents=True, exist_ok=True)
     grid.save(out_png)
+
+
+def is_closed(mesh: o3d.geometry.TriangleMesh) -> bool:
+    """Every edge has two faces. Open3D's `is_watertight` also compares all pairs of faces for
+    self-intersection, which never ends on a closed mesh of a million faces."""
+    return bool(mesh.is_edge_manifold(allow_boundary_edges=False))
 
 
 def cap_small_holes(mesh: o3d.geometry.TriangleMesh, max_perimeter: float) -> tuple[o3d.geometry.TriangleMesh, int]:
@@ -1057,6 +1063,7 @@ def build_synthetic_master_from_joint_mesh(
     size_ref: str = "body",
     smooth_iterations: int = 6,
     frame: str = "camera_up",
+    axes: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """`synthetic_master.stl` from ONE mesh built after aligning both poses in a single chunk.
 
@@ -1110,6 +1117,8 @@ def build_synthetic_master_from_joint_mesh(
     x_ax /= np.linalg.norm(x_ax)
     y_ax = np.cross(up, x_ax)
     R = np.vstack([x_ax, y_ax, up])  # rows = new axes, det = +1
+    if axes is not None:  # frame already known (upright garment on a mannequin)
+        R = np.asarray(axes, dtype=np.float64)
     ext = np.ptp((v - c) @ R.T, axis=0)
     ref_len = float(ext.max())
     body_ext = None
@@ -1140,7 +1149,7 @@ def build_synthetic_master_from_joint_mesh(
     mesh.remove_duplicated_vertices()
     mesh.remove_unreferenced_vertices()
     holes_filled = 0
-    if fill_hole_mm > 0 and not mesh.is_watertight():
+    if fill_hole_mm > 0 and not is_closed(mesh):
         # Cap small openings (carved strap roots, unseen pockets) without re-meshing: Poisson
         # would fatten thin straps.
         try:
@@ -1166,7 +1175,7 @@ def build_synthetic_master_from_joint_mesh(
     info = {
         "faces": int(len(mesh.triangles)),
         "vertices": int(len(mesh.vertices)),
-        "watertight": bool(mesh.is_watertight()),
+        "watertight": is_closed(mesh),
         "size_mm": size_mm,
         "scale_ms_to_mm": round(s, 6),
         "hole_fill_faces_added": int(holes_filled),

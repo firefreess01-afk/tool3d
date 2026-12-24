@@ -321,6 +321,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--tiepoint-limit", type=int, default=4000, help="matchPhotos tiepoint_limit")
     parser.add_argument("--reproj-filter", type=float, default=0.6, help="Gradual selection reproj px")
     parser.add_argument("--filter-mask-strict", action="store_true", help="Exclude masked pixels during matchPhotos too")
+    parser.add_argument("--match-masks", type=str, default="",
+                        help="Masks used for matching only (object + turntable dots); --masks is put back before depth maps")
+    parser.add_argument("--no-volumetric-masks", action="store_true",
+                        help="Do not carve the mesh with the masks (one bitten mask cuts through the whole object)")
     parser.add_argument("--build-rough-mesh", action="store_true", help="Also build depth maps & rough_mesh.obj")
     parser.add_argument("--depth-downscale", type=int, default=4, help="buildDepthMaps downscale")
     parser.add_argument("--face-count", type=str, default="medium", choices=["low", "medium", "high"])
@@ -453,6 +457,10 @@ def main(argv: list[str]) -> int:
         f"disabled_blurry={disabled_blurry}",
         flush=True,
     )
+    if args.match_masks:
+        n_mm = len(apply_masks_from_dir(chunk, Path(args.match_masks)))
+        print(f"[MS] Matching masks (object + turntable dots) on {n_mm} cameras.", flush=True)
+
     # Key technique: let background aid alignment (filter_mask=False) while keeping Tie Points
     # strictly on the masked object (mask_tiepoints=True)!
     use_filter_mask = has_masks and args.filter_mask_strict
@@ -519,8 +527,11 @@ def main(argv: list[str]) -> int:
         fit_k3=True,
         fit_p1=True,
         fit_p2=True,
-        adaptive_fitting=adaptive,
+        # turntable dots spread points over the frame: enough to solve the full lens model
+        adaptive_fitting=adaptive and not args.match_masks,
     )
+    if args.match_masks:
+        apply_masks_from_dir(chunk, Path(args.masks))
     doc.save()
 
     # Export clean Tie Points PLY & calibrated cameras JSON
@@ -548,7 +559,7 @@ def main(argv: list[str]) -> int:
             build_texture=False,
         )
         if cam_to_mask:
-            build_model_kwargs["volumetric_masks"] = True
+            build_model_kwargs["volumetric_masks"] = not args.no_volumetric_masks
         try:
             chunk.buildModel(**build_model_kwargs)
         except TypeError:

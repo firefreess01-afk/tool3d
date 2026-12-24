@@ -338,6 +338,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--blending-mode", type=str, default="MosaicBlending")
     parser.add_argument("--texture-format", type=str, default="PNG", choices=["PNG", "JPEG", "TIFF"])
     parser.add_argument("--no-ghosting-filter", action="store_true")
+    parser.add_argument("--calibrate-colors", action="store_true", help="Even out exposure between photos before texturing")
     parser.add_argument("--no-fill-holes", action="store_true")
     parser.add_argument("--web-glb-faces", type=int, default=200000)
     parser.add_argument("--web-glb-tex-size", type=int, default=4096)
@@ -720,6 +721,10 @@ def main(argv: list[str]) -> int:
         )
         new_models = [m for m in chunk.models if m.key not in before_keys]
         chunk.model = new_models[-1] if new_models else chunk.models[-1]
+
+        if args.calibrate_colors:
+            chunk.calibrateColors(source_data=resolve_enum("DataSource", "ModelData"), white_balance=False)
+            print("[MS] Photo exposure balanced (calibrateColors, no white balance).", flush=True)
 
         # CRITICAL: Do NOT call buildUV! Keep 100% Shared UV from imported OBJ!
         bt_kwargs = dict(

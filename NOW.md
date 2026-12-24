@@ -1,8 +1,15 @@
 # NOW — đang làm gì (cập nhật trước mỗi lần SYNC → 2)
 
-Cập nhật: 2026-12-22
+Cập nhật: 2026-12-24
 
 ## Vừa xong
+- **Ca nhôm khắc chữ 7075/KL.1234** (`file3d/24-12/coc sat`, `output_7075_KL.1234_metashape_r4_20261224`, preset mới `metal` "Kim loại sáng"): r4 là bản tốt nhất
+  (r3 nứt miệng, quai thừa mảng, đáy sứt; ảnh so sánh `so_sanh_r3_r4/`). **Kích thước là số tạm** (94,8 mm gồm quai, suy từ đường kính 70 mm): chờ số đo thật.
+  Còn lại: vết lõm nhẹ trong lòng dưới viền cạnh quai, vài vụn nhỏ cuối quai; nửa dưới lòng cốc là nội suy. Preset `metal` chưa chạy trọn từ đầu (r4 dùng lại ghép ảnh + độ sâu).
+  Đừng xóa output r2, r3 của ca này: project r4 còn trỏ tới ảnh trong đó.
+- **Áo len móc trên manocanh 1582-D387** (`output_1582-D387_metashape_r4_20261222`, photo-only-rigid, preset `mannequin`): r4 là bản tốt nhất (r2 hỏng gấu áo, r3 bóng như nhựa).
+  Preset manocanh nay tự dựng đứng + cắt trụ (`core/mannequin_frame.py`, `DECISIONS.md`). **Kích thước đang là số tạm** (758 mm từ cổ manocanh đến
+  đầu ngón tay): chờ số đo thật. Còn lại: vệt vàng nhỏ dưới gấu sau, mặt trước còn tối hơn mặt sau.
 - **Lược kim loại 7330 KL.1448** (photo-only-thin, 160 mm, dày 1,3 mm ước tính; bản chốt `output_7330_KL.1448_metashape_r6_20261222`).
   Loại mới **"Tấm cứng mỏng 2 mặt"** (`plate-2side`): tô 2 mặt thẳng từ ảnh nét nhất (`core/thin_direct_fill.py`, bỏ lấy trung bình),
   bỏ cân màu, diềm kiểu kim loại (`thin_rim_mode: metal`), GLB lì kim loại 0 / nhám 0,75 cho nghiệm thu bảo tàng, không nướng normal map
@@ -11,7 +18,7 @@ Cập nhật: 2026-12-22
 - Gùi 1108-M.953: đã có r1–r5 + p1, **người dùng chưa chọn bản chốt**.
 - Ma-nơ-canh + khăn 1585-D.390: đã chẩn đoán; kế hoạch (sửa mask DSC04302/DSC04308 có sao lưu, dựng lại từ depth map, bật
   volumetric masks, tắt interpolation) **chờ người dùng duyệt**.
-- **Tính năng Export Backup đầu ra hiện vật (`core/backup_export.py`, `core/blender_polish.py`, `blender_scripts/blender_build_polish_workspace.py`, `app_ui.py`, `ui/index.html`, `5.sao_luu_du_an.bat`, `tests/test_backup_export.py`)**: tự quét tất cả `output_*`, gom phiên bản mới nhất, lọc bỏ `jpg/`, `input/`, `model/`, `_agisoft_backup/`, `_versions/` và file tạm trung gian. Bổ sung gói mặc định **`post_edit` ("Hậu kỳ sẵn sàng")** giữ đủ `GLB` + `View OBJ` + `Master *_textured.obj/.mtl/.png` 8K + `*_polish.blend` + `work/polish/` + `tex_pose_*.png` để chuyển sang máy mới làm tiếp Tab Hậu kỳ & Blender 1-click không cần input gốc; tự động nén nhanh mức 1 cho file text `.obj/.mtl/.json` (giữ `ZIP_STORED` cho ảnh/GLB/blend), tự chuẩn hóa `*_reexport_after_polish.bat` sang đường dẫn tương đối `%~dp0`, và lưu đường dẫn ảnh tương đối cho `*_polish.blend` tạo mới. Có tab **Sao lưu** riêng trên Web Panel (chạy nền 0% GPU) và file chạy nhanh `5.sao_luu_du_an.bat`.
+- **Tính năng Export Backup đầu ra hiện vật (`core/backup_export.py`, `core/blender_polish.py`, `blender_scripts/blender_build_polish_workspace.py`, `app_ui.py`, `ui/index.html`, `5.sao_luu_du_an.bat`, `tests/test_backup_export.py`)**: tự quét tất cả `output_*`, gom phiên bản mới nhất, lọc bỏ `jpg/`, `input/`, `model/`, `_agisoft_backup/`, `_versions/` và file tạm trung gian. Bổ sung gói mặc định **`post_edit` ("Hậu kỳ sẵn sàng")** giữ đủ `GLB` + `View OBJ` + `Master *_textured.obj/.mtl/.png` 8K + `*_polish.blend` + `work/polish/` + `tex_pose_*.png` để chuyển sang máy mới làm tiếp Tab Hậu kỳ & Blender 1-click không cần input gốc; tự động nén nhanh mức 1 cho file text `.obj/.mtl/.json` (giữ `ZIP_STORED` cho ảnh/GLB/blend), tự chuẩn hóa `*_reexport_after_polish.bat` sang đường dẫn tương đối `%~dp0`, và lưu đường dẫn ảnh tương đối cho `*_polish.blend` tạo mới. Có tab **Sao lưu** riêng trên Web Panel (chạy nền 0% GPU) và file chạy nhanh `5.sao_luu_du_an.bat`. Cột **Ngày làm** (ngày giờ dựng xong + thời gian chạy, lấy từ `report.json`), ghi kèm trong `BACKUP_MANIFEST.json` / `BACKUP_INDEX.json`.
 - **Chiếc gùi đan mây rỗng sâu `1108-M.953`** (`file3d/21-12(fix)/1108-M.953`, `output_1108-M.953_metashape_r1_20261221`, 3,37 triệu mặt): dựng xong trọn bộ 381 camera (`221 mat-day` + `160 mat-tren`), khớp 3D `mat-day` 0,59 mm & `mat-tren` 1,12 mm (IoU 0,946, 0 camera lỗi), đạt QA 6 góc (lòng gùi đan mây, hộc đáy khung gỗ chữ X và 2 quai mây nét sạch, `bbox_err = 0,000016 mm`).
 - **Sửa lỗi nghiêm trọng trong `metashape_scripts/ms_multiface_texture.py` (mode `rigid-multiface`)**: thay `chunk.cameras[before_n:]` bằng lọc theo `existing_keys = {c.key for c in chunk.cameras}` vì Metashape tự sắp xếp camera theo bảng chữ cái sau `addPhotos()`, trước đó làm bỏ sót camera `pose_2` và vô tình tắt camera `pose_1` khi tên file `pose_2` đứng trước `pose_1`.
 - **Cặp 2 bức thêu `21-12`** (`2276d-1081(1)` photo-only-thin khớp 469,5 mm & `2276d-1081(2)` thin-2sided có STL 379 MB): xong 2/2 đạt QA 6 góc.

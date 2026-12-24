@@ -54,8 +54,12 @@ metashape:
   web_glb_texture_size: 4096   # Single-page 4K Diffuse + Normal + AO maps for web GLB
   web_glb_bake_ao: true        # Bake Ambient Occlusion map from full-res STL
   web_glb_metallic: 0.0        # 0 = vật liệu thường; tấm kim loại trần (lược nhôm) ~0.5
+  web_glb_metal_mask: false    # true: chỉ chỗ sáng, xám mới là kim loại (metallic / roughness ở trên); quai quấn dây, sơn giữ nhám
   web_glb_roughness: null      # null = mặc định (0.96 tấm mỏng, 0.90 còn lại)
+  web_glb_specular: null       # độ phản chiếu (photo-only-rigid): null = 0.25; vải / len = 0 (khác 0 → phủ bóng, viền trắng như nhựa)
+  web_glb_normal_size: 0       # px normal map GLB (photo-only-rigid); 0 = bằng web_glb_texture_size
   web_glb_bake_normal: true    # false: bỏ normal map GLB (tấm phẳng kim loại: normal map vẽ răng cưa lên diềm)
+  calibrate_colors: false      # true: cân sáng giữa các ảnh trước khi tô (photo-only-rigid; ảnh ngược sáng 1 phía), không đổi cân trắng
 
 cloudcompare:
   executable: "C:\\Program Files\\CloudCompare\\CloudCompare.exe"
@@ -163,7 +167,15 @@ multiface:
   photo_only_rigid_depth_downscale: 2       # 1 = ultra (slow), 2 = high, 4 = medium
   photo_only_rigid_face_count: high
   photo_only_rigid_mask_erode_px: 8
+  photo_only_rigid_max_faces: 600000        # trần số mặt lưới master; vải đan / móc cần ~1,5 triệu, ít hơn thì vân đan thành gợn
   photo_only_rigid_max_uv_faces: 300000
+  photo_only_rigid_mannequin: false         # manocanh: dựng đứng theo chiều cầm máy (EXIF) + cắt trụ đỡ (core/mannequin_frame.py)
+  photo_only_rigid_turntable_dots: false    # ghép ảnh nhờ chấm trắng dán trên bàn xoay (chỉ tư thế 1; tự bỏ qua nếu không thấy chấm)
+  photo_only_rigid_volumetric_masks: true   # gọt lưới theo mask mọi ảnh; 1 mask AI cắn vào vật là rách lưới -> vật đặc, bóng nên tắt
+  photo_only_rigid_consensus_mesh: false    # dựng lưới từ các điểm nhiều ảnh cùng xác nhận (core/depth_consensus.py): vách mỏng, bóng không bị nứt / vòng ảo
+  photo_only_rigid_cavity_smooth: 0         # làm mịn riêng trong lòng vật rỗng (cốc, nồi), tỉ lệ cạnh dài nhất; ~0.04 cho kim loại bóng
+  photo_only_rigid_soft_reject: false       # bỏ ảnh mờ khỏi bước tô màu nếu chỗ đó còn ảnh nét (dùng chung rigid_soft_camera_ratio)
+  photo_only_rigid_upright: false           # dựng đứng theo tư thế 1 (vật đặt đứng trên bàn xoay); false = trục theo hình khối
   surface_snap: true            # snap the warped master onto each pose's own mesh before projecting photos
   surface_snap_max_ratio: 0.012
   remove_top_hanger: false      # remove the hanging string/knot on top of a suspended artifact (Panel: "Bỏ dây treo")
