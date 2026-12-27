@@ -21,8 +21,10 @@ def _runner(winner, gap):
     def run(cmd, input, **kw):
         req = json.loads(input)
         owners = [k for k, v in ar.LOOKS.items() for _ in v for _ in ar._TEMPLATES]
-        assert len(req["images"]) == 6 and len(req["prompts"]) == len(owners)
-        return SimpleNamespace(stdout="noise\n" + json.dumps({"ok": True, "scores": [0.1 + gap * (o == winner) for o in owners]}))
+        assert all(len(s) == 6 for s in req["sets"]) and len(req["prompts"]) == len(owners)
+        run.calls += 1
+        return SimpleNamespace(stdout="noise\n" + json.dumps({"ok": True, "sets": [[0.1 + gap * (o == winner) for o in owners] for _ in req["sets"]]}))
+    run.calls = 0
     return run
 
 
@@ -44,6 +46,18 @@ def test_close_call_is_reported_as_unsure(tmp_path):
     r = ar.recognize(_photos(tmp_path, 240), True, CFG, runner=_runner("flat-2side", 0.005))
     assert r["ok"] and not r["sure"] and not r["dark_table"]
     assert r["suggestions"][0]["mask"]["model"] == "birefnet-general"  # table model fails on white turntables
+
+
+def test_batch_loads_the_model_once_and_one_bad_object_spoils_only_itself(tmp_path):
+    good, broken = tmp_path / "a", tmp_path / "b"
+    good.mkdir(), broken.mkdir()
+    dirs = _photos(good)
+    (broken / "x.jpg").write_bytes(b"not a photo")
+    run = _runner("thin-long", 0.05)
+    r = ar.recognize_many([(dirs, False), ([broken], False), ([tmp_path / "none"], True), (dirs, True)], CFG, runner=run)
+    assert [x["ok"] for x in r] == [True, False, False, True] and run.calls == 1
+    assert r[0]["suggestions"][0]["mask"]["model"] == "sam2-auto"
+    assert r[0]["suggestions"][0]["mode"] != r[3]["suggestions"][0]["mode"]
 
 
 def test_failures_give_a_reason(tmp_path):

@@ -471,7 +471,7 @@
               <th>Mã</th>
               <th>STL (mm)</th>
               <th>Ảnh</th>
-              <th title="Loại hiện vật: tự chọn chế độ + erode theo có/không STL">Loại</th>
+              <th title="Loại hiện vật: tự chọn chế độ + erode theo có/không STL. Tool nhìn ảnh rồi tự điền; chưa chắc thì tô vàng để bạn xem lại.">Loại</th>
               <th>Chế độ</th>
               <th>Erode</th>
               <th title="Bắt buộc với chế độ Chỉ ảnh: cạnh dài nhất của thân, không tính quai/dây">Kích thước (mm)</th>
@@ -1503,9 +1503,10 @@ async function scanBatch() {
           : '<span class="hint">—</span>'}</td>
         <td>${it.poses.length} · ${it.total_photos}${it.has_masks ? '' : ' <span class="hint">(no mask)</span>'}</td>
         <td>
-          <select id="bpreset-${i}" onchange="onBatchPresetChange(${i})" style="padding:5px; font-size:12px; max-width:170px;">
+          <select id="bpreset-${i}" onchange="this.dataset.user='1'; onBatchPresetChange(${i}); showBatchLook(${i})" style="padding:5px; font-size:12px; max-width:170px;">
             <option value="">— Đề xuất —</option>${presetOptionsHtml('')}
           </select>
+          <div id="blook-${i}" class="hint" style="max-width:190px; white-space:normal; margin-top:3px;"></div>
         </td>
         <td>
           <select id="bmode-${i}" title="${_escHtml(it.classification_reason)}" onchange="onBatchModeChange(${i})" style="padding:5px; font-size:12px;">
@@ -1518,9 +1519,60 @@ async function scanBatch() {
       </tr>
     `).join('');
     batchItems.forEach((_, i) => onBatchModeChange(i));
+    recognizeBatch();
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="9" style="color:var(--err);">Lỗi: ${e.message}</td></tr>`;
   }
+}
+
+// Category from the photos, whole table: first suggestion filled in unless the user already picked; close calls stay marked
+let batchLookBusy = false, batchLookSeq = 0;
+async function recognizeBatch() {
+  const seq = ++batchLookSeq, items = batchItems;
+  batchLookBusy = false;
+  if (!recognizeOn) return;
+  const todo = items.map((it, i) => i).filter(i => items[i].valid && items[i].poses.length);
+  todo.forEach(i => { document.getElementById('blook-' + i).textContent = 'Đang nhìn ảnh…'; });
+  batchLookBusy = todo.length > 0;
+  for (let k = 0; k < todo.length; k += 8) {  // 8 at a time: the model loads once per group and rows fill in as they come
+    const part = todo.slice(k, k + 8);
+    let res;
+    try {
+      res = (await api('/api/recognize/batch', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({objects: part.map(i => ({photo_dirs: items[i].poses.map(p => p.photos_dir), has_stl: !!items[i].stl_faces}))})})).items;
+    } catch (e) { res = part.map(() => ({ok: false, reason: e.message})); }
+    if (seq !== batchLookSeq) return;  // scanned again meanwhile
+    part.forEach((i, n) => {
+      const r = items[i].look = res[n], sel = document.getElementById('bpreset-' + i);
+      const chk = document.getElementById('bstl-' + i);
+      const p = r.ok ? presetById(r.suggestions[0].preset) : null;
+      if (p && !sel.dataset.user && presetMode(p, !!items[i].stl_faces && (!chk || chk.checked))) {
+        sel.value = p.id;
+        onBatchPresetChange(i);
+      }
+      showBatchLook(i);
+    });
+  }
+  batchLookBusy = false;
+}
+
+function showBatchLook(i) {
+  const r = batchItems[i].look, box = document.getElementById('blook-' + i), cur = document.getElementById('bpreset-' + i).value;
+  if (!r) return;
+  if (!r.ok) { box.innerHTML = `<span style="color:var(--warn)">Chưa nhận ra: ${_escHtml(r.reason || '')}</span>`; return; }
+  const s = r.suggestions;
+  const picked = document.getElementById('bpreset-' + i).dataset.user;
+  if (cur === s[0].preset && (r.sure || picked)) { box.innerHTML = `✓ Khớp với ảnh · mask: ${_escHtml(s[0].mask.model)}`; return; }
+  box.innerHTML = (picked ? 'Ảnh giống: ' : '<b style="color:var(--warn)">Chưa chắc, bạn xem lại:</b> ')
+    + s.filter(x => x.preset !== cur).map(x => `<a href="#" style="color:#60a5fa;" onclick="pickBatchLook(${i}, '${x.preset}'); return false;">${_escHtml(x.label)}</a>`).join(' · ');
+}
+
+function pickBatchLook(i, id) {
+  const sel = document.getElementById('bpreset-' + i);
+  sel.value = id;
+  sel.dataset.user = '1';
+  onBatchPresetChange(i);
+  showBatchLook(i);
 }
 
 function syncBatchSize(i) {
@@ -1614,6 +1666,14 @@ async function runBatch() {
   if (!selected.length) return alert('Chưa chọn hiện vật nào trong bảng.');
   const missing = selected.filter(s => PHOTO_ONLY.has(s.mode) && !(s.target_size_mm >= 10 && s.target_size_mm <= 5000));
   if (missing.length) return alert('Cần kích thước thật (mm) cho: ' + missing.map(s => s.artifact_id).join(', '));
+  if (recognizeOn) {
+    const rows = [...document.querySelectorAll('.batch-chk:checked')].map(c => Number(c.dataset.idx));
+    const doubt = rows.filter(i => { const r = batchItems[i].look, sel = document.getElementById('bpreset-' + i);
+      return !sel.dataset.user && !(r && r.ok && r.sure && sel.value); })
+      .map(i => `- ${batchItems[i].artifact_id}: ${document.getElementById('bpreset-' + i).selectedOptions[0].text}`);
+    if (doubt.length && !confirm((batchLookBusy ? 'Tool còn đang nhìn ảnh.\n' : '')
+      + `Loại của ${doubt.length} món sau chưa chắc đúng (chọn sai loại thì dễ hỏng mask và chế độ dựng):\n${doubt.join('\n')}\nVẫn chạy?`)) return;
+  }
   try {
     logOffset = 0;
     clearConsoles();

@@ -1,4 +1,5 @@
-"""Look at the photos and suggest the artifact category (+ mask tool model). Suggestion only: the user picks.
+"""Look at the photos and suggest the artifact category (+ mask tool model). Suggestion only: the user
+picks; the Batch tab fills in the first suggestion and marks it when the answer is not `sure`.
 
 The panel used to guess from folder names (matA/matB = thin cloth) and STL thickness. Here a local
 image-text model (tools/recognize_runner.py, own Python, `recognize.python`) compares 6 photos with short
@@ -100,40 +101,70 @@ def rank(scores: list[float], owners: list[str]) -> list[tuple[str, float]]:
     return sorted(((k, sum(sorted(v)[-2:]) / min(2, len(v))) for k, v in by.items()), key=lambda t: -t[1])
 
 
-def recognize(photo_dirs: list[Path], has_stl: bool, cfg: dict[str, Any] | None,
-              runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> dict[str, Any]:
-    s = (cfg or {}).get("recognize") or {}
-    if not s.get("enabled"):
-        return {"ok": False, "reason": "Nhận diện từ ảnh đang tắt (recognize.enabled)"}
-    py = Path(str(s.get("python") or ""))
-    if not py.is_file():
-        return {"ok": False, "reason": f"Không thấy Python có PyTorch cho phần nhận diện: '{py}' (recognize.python trong config.local.yaml)"}
-    photos = pick_photos([Path(d) for d in photo_dirs])
-    if not photos:
-        return {"ok": False, "reason": "Không có ảnh để nhận diện"}
-    owners = [k for k, looks in LOOKS.items() for _ in looks for _ in _TEMPLATES]
-    prompts = [t.format(x) for looks in LOOKS.values() for x in looks for t in _TEMPLATES]
-    with tempfile.TemporaryDirectory(prefix="nhan_dien_") as tmp:
-        thumbs, paths = [], []
-        for i, p in enumerate(photos):
-            im = Image.open(p)
+def _thumbs(photos: list[Path], folder: Path) -> tuple[list[str], list[Image.Image]]:
+    folder.mkdir()
+    paths, thumbs = [], []
+    for i, p in enumerate(photos):
+        with Image.open(p) as im:
             im.draft("RGB", (1024, 1024))
             im = ImageOps.exif_transpose(im).convert("RGB")
-            im.thumbnail((896, 896))
-            paths.append(str(Path(tmp) / f"{i}.jpg"))
-            im.save(paths[-1], quality=92)
-            thumbs.append(im)
+        im.thumbnail((896, 896))
+        paths.append(str(folder / f"{i}.jpg"))
+        im.save(paths[-1], quality=92)
+        thumbs.append(im)
+    return paths, thumbs
+
+
+def recognize_many(objects: list[tuple[list[Path], bool]], cfg: dict[str, Any] | None,
+                   runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> list[dict[str, Any]]:
+    """One answer per (photo folders, has STL). The model is loaded once for the whole list; one bad object spoils only itself."""
+    def fail(reason: str) -> dict[str, Any]:
+        return {"ok": False, "reason": reason}
+
+    s = (cfg or {}).get("recognize") or {}
+    if not s.get("enabled"):
+        return [fail("Nhận diện từ ảnh đang tắt (recognize.enabled)") for _ in objects]
+    py = Path(str(s.get("python") or ""))
+    if not py.is_file():
+        return [fail(f"Không thấy Python có PyTorch cho phần nhận diện: '{py}' (recognize.python trong config.local.yaml)") for _ in objects]
+    owners = [k for k, looks in LOOKS.items() for _ in looks for _ in _TEMPLATES]
+    prompts = [t.format(x) for looks in LOOKS.values() for x in looks for t in _TEMPLATES]
+    answers: list[dict[str, Any]] = [fail("Không có ảnh để nhận diện") for _ in objects]
+    with tempfile.TemporaryDirectory(prefix="nhan_dien_") as tmp:
+        ready: list[tuple[int, list[str], bool, list[str]]] = []  # object index, thumbnails, dark table, photo names
+        for n, (dirs, _) in enumerate(objects):
+            photos = pick_photos([Path(d) for d in dirs])
+            if not photos:
+                continue
+            try:
+                paths, thumbs = _thumbs(photos, Path(tmp) / str(n))
+            except OSError as exc:
+                answers[n] = fail(f"Không đọc được ảnh: {type(exc).__name__}")
+                continue
+            ready.append((n, paths, is_dark_table(thumbs), [p.name for p in photos]))
+        if not ready:
+            return answers
         try:
-            res = runner([str(py), "-B", str(RUNNER)], input=json.dumps({"model": s.get("model"), "images": paths, "prompts": prompts}),
-                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=float(s.get("timeout_seconds") or 180))
+            res = runner([str(py), "-B", str(RUNNER)],
+                         input=json.dumps({"model": s.get("model"), "sets": [r[1] for r in ready], "prompts": prompts}),
+                         capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         timeout=float(s.get("timeout_seconds") or 180) + 10 * (len(ready) - 1))
             out = json.loads((res.stdout or "").strip().splitlines()[-1])
         except (subprocess.TimeoutExpired, OSError, ValueError, IndexError) as exc:
-            return {"ok": False, "reason": f"Phần nhận diện lỗi: {type(exc).__name__}"}
-    if not out.get("ok"):
-        return {"ok": False, "reason": f"Phần nhận diện lỗi: {out.get('reason')}"}
-    ranked = rank(out["scores"], owners)
-    dark = is_dark_table(thumbs)
-    top = [{"preset": k, "label": get_preset(k)["label"], "score": round(v, 4),
-            "mode": resolve_preset_mode(k, has_stl), "mask": mask_advice(k, dark)} for k, v in ranked[:3]]
-    return {"ok": True, "sure": ranked[0][1] - ranked[1][1] >= SURE_MARGIN, "margin": round(ranked[0][1] - ranked[1][1], 4),
-            "dark_table": dark, "suggestions": top, "photos": [p.name for p in photos]}
+            out = {"ok": False, "reason": type(exc).__name__}
+    for k, (n, _, dark, names) in enumerate(ready):
+        if not out.get("ok") or out["sets"][k] is None:
+            answers[n] = fail(f"Phần nhận diện lỗi: {out.get('reason') or 'không đọc được ảnh'}")
+            continue
+        ranked = rank(out["sets"][k], owners)
+        margin = ranked[0][1] - ranked[1][1]
+        top = [{"preset": p, "label": get_preset(p)["label"], "score": round(v, 4),
+                "mode": resolve_preset_mode(p, objects[n][1]), "mask": mask_advice(p, dark)} for p, v in ranked[:3]]
+        answers[n] = {"ok": True, "sure": margin >= SURE_MARGIN, "margin": round(margin, 4),
+                      "dark_table": dark, "suggestions": top, "photos": names}
+    return answers
+
+
+def recognize(photo_dirs: list[Path], has_stl: bool, cfg: dict[str, Any] | None,
+              runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> dict[str, Any]:
+    return recognize_many([(photo_dirs, has_stl)], cfg, runner=runner)[0]

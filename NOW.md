@@ -3,9 +3,9 @@
 Cập nhật: 2026-12-28
 
 ## Vừa xong
-- **Cổng chất lượng + hàng đợi qua đêm** trong tab Hàng loạt (`DECISIONS.md`), bật ở `config.local.yaml` của máy này. **Phải khởi động lại panel** mới có. Chưa chạy thật một đêm nhiều món. Bước tiếp: treo thử 3–5 món; nhận loại hiện vật trong tab Hàng loạt (chưa chọn loại thì vật mảnh vẫn dùng `birefnet-general`); cho AI xử lý riêng các món "Cần xem lại".
+- **Cổng chất lượng + hàng đợi qua đêm** trong tab Hàng loạt (`DECISIONS.md`), bật ở `config.local.yaml` của máy này. **Phải khởi động lại panel** mới có. Chưa chạy thật một đêm nhiều món. Bước tiếp: treo thử 3–5 món; cho AI xử lý riêng các món "Cần xem lại".
 - **Panel nối với tool mask mới (v4.1)** qua `mask_cli.py`, tự chọn model theo loại (`auto_mask.model: auto`, đang bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Vật mảnh dùng `sam2-auto`, không cần chấm tay. Bước tiếp: kho Git riêng cho tool mask rồi mới gỡ bản trong `tools\`.
-- **Panel nhìn ảnh để gợi ý loại hiện vật + model tool mask** khi bấm Quét (`recognize` trong config, bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Bước tiếp: đo trên món mới, đo model mask theo từng loại, thêm vào tab Hàng loạt.
+- **Panel nhìn ảnh để gợi ý loại hiện vật + model tool mask** khi bấm Quét (`recognize` trong config, bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Bước tiếp: đo trên món mới, đo model mask theo từng loại. Tab Hàng loạt đã có: tự điền loại, món chưa chắc tô vàng.
 - **Gối 9167D-2100, dựng thử 2 bản** ở `thu_goi/9167D-2100/` cạnh thư mục tool: `ra_co_stl`, `ra_khong_stl`, ảnh `so_sanh_voi_mau.jpg`. Hai cách mới, **mặc định tắt**, preset `pillow` chưa đổi (`DECISIONS.md`).
   Bước tiếp: thử two-shell trên goi-1, 1729-D534; báo NEEDS_REVIEW khi IoU thấp (goi-1 hỏng vẫn báo COMPLETED). **Chờ người dùng duyệt.**
 - **Mỗi hiện vật một bản chốt, tự đủ để sửa tiếp:** bảng ở `BAN_CHOT.md`. Đã gom dữ liệu còn thiếu vào bản chốt và mở thử toàn bộ project Metashape + file Blender. **Bản cũ chưa xóa, chờ người dùng đồng ý** (khoảng 58 GB).

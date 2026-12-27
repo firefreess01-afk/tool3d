@@ -31,7 +31,9 @@
 - **Vì sao:** panel đoán theo tên thư mục (`matA/matB` = vải mỏng) và độ mỏng STL. Chấm trên 47 món có sẵn: đúng chế độ 32/47, ngoài vải phẳng chỉ 13/28, gối sai 6/7.
 - **Chọn:** SigLIP 2 chạy tại máy, so 6 ảnh với câu mô tả từng loại; panel hiện 3 gợi ý + model tool mask, người dùng chọn. Không gửi ảnh ra ngoài, khoảng 12 giây một món.
 - **Đo:** mô tả dịch nguyên văn từ ví dụ của preset: 37/47 đúng ngay, 46/47 trong 3 gợi ý. Mô tả đang dùng: 43/47 và 47/47, nhưng vài câu viết sau khi đã xem ảnh nên số này lạc quan; cần món mới để đo thật.
-- **Chưa làm:** gợi ý model mask lấy từ hướng dẫn của tool mask, chưa đo; không phân biệt `cloth-1side`, `mannequin-hard`; tab Hàng loạt chưa có; Python đang mượn `.venv` của tool mask (chỉ đọc).
+- **Chưa làm:** gợi ý model mask lấy từ hướng dẫn của tool mask, chưa đo; không phân biệt `cloth-1side`, `mannequin-hard`; Python đang mượn `.venv` của tool mask (chỉ đọc).
+- **Tab Hàng loạt:** nhận cả lô trong một lần nạp model (36 món 45 giây). Luôn điền gợi ý đầu, vì ngưỡng "chắc" (cách nhau 0,02) chỉ đạt ở khoảng 1/3 số món mà gợi ý đầu đúng 25/28; món dưới ngưỡng tô vàng kèm lựa chọn khác và được liệt kê lại trước khi chạy.
+  Sai 3/28 đều là khăn: 2 món thành "Hoa thêu cắt rời" (cùng chế độ dựng), 1 món thành gối (sai chế độ, 8778d1945).
 - **Bỏ khi đạt:** đủ khoảng 20 món mới mà vẫn hơn thì thay phần đoán theo từ khóa trong `core/batch_manager.py`.
 
 ## 2026-12-27 — Gối: có STL thì bẻ theo tư thế lật, không STL thì ghép 2 tấm — THỬ NGHIỆM, mặc định tắt

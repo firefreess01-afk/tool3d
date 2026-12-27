@@ -1,7 +1,8 @@
 """Zero-shot photo recognition (SigLIP 2). Runs with a Python that has torch + transformers, not the harness one.
 
-stdin : {"model": str, "images": [paths], "prompts": [str]}
-stdout: last line = {"ok": true, "scores": [mean image-text similarity per prompt]} or {"ok": false, "reason": str}
+stdin : {"model": str, "sets": [[paths of one object], ...], "prompts": [str]}
+stdout: last line = {"ok": true, "sets": [[mean image-text similarity per prompt] or null when its photos cannot be read, ...]}
+        or {"ok": false, "reason": str}
 Nothing is sent anywhere: the model is read from the local Hugging Face cache (HF_HUB_OFFLINE).
 First use on a machine: <python> tools/recognize_runner.py --download
 """
@@ -31,17 +32,25 @@ def run(req: dict) -> dict:
     model = req.get("model") or DEFAULT_MODEL
     net = AutoModel.from_pretrained(model, dtype=dtype).to(dev).eval()
     proc = AutoProcessor.from_pretrained(model)
-    images = []
-    for p in req["images"]:
-        im = Image.open(p).convert("RGB")
-        w, h = im.size
-        images += [im, im.crop((int(w * 0.2), int(h * 0.2), int(w * 0.8), int(h * 0.8)))]
     text = proc(text=[t.lower() for t in req["prompts"]], padding="max_length", max_length=64, truncation=True, return_tensors="pt").to(dev)
     with torch.no_grad():
         t = _features(net.get_text_features(**text))
-        px = {k: (v.to(dtype) if v.is_floating_point() else v).to(dev) for k, v in proc(images=images, return_tensors="pt").items()}
-        s = (_features(net.get_image_features(**px)) @ t.T).mean(0)
-    return {"ok": True, "scores": [round(float(v), 5) for v in s], "device": dev}
+        sets = []
+        for paths in req["sets"]:  # one object at a time: the model is loaded once, memory use stays flat
+            images = []
+            try:
+                for p in paths:
+                    im = Image.open(p).convert("RGB")
+                    w, h = im.size
+                    images += [im, im.crop((int(w * 0.2), int(h * 0.2), int(w * 0.8), int(h * 0.8)))]
+            except OSError:
+                images = []
+            if not images:
+                sets.append(None)
+                continue
+            px = {k: (v.to(dtype) if v.is_floating_point() else v).to(dev) for k, v in proc(images=images, return_tensors="pt").items()}
+            sets.append([round(float(v), 5) for v in (_features(net.get_image_features(**px)) @ t.T).mean(0)])
+    return {"ok": True, "sets": sets, "device": dev}
 
 
 def main() -> int:

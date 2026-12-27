@@ -959,6 +959,14 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
                                       load_config(HARNESS_ROOT / "config.yaml")))
             return
 
+        if path == "/api/recognize/batch":
+            from core.artifact_recognizer import recognize_many
+
+            objects = [([Path(str(d)) for d in o.get("photo_dirs") or []], _as_bool(o.get("has_stl"), False))
+                       for o in body.get("objects") or [] if isinstance(o, dict)]
+            self._send_json({"items": recognize_many(objects, load_config(HARNESS_ROOT / "config.yaml"))})
+            return
+
         if path == "/api/open-path":
             target = body.get("path", "").strip()
             p = Path(target)
