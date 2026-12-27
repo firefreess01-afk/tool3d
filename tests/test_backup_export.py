@@ -10,6 +10,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+from core.backup_final import psx_missing_photos
 from core.backup_export import (
     BackupJobManager,
     collect_project_files,
@@ -19,6 +20,7 @@ from core.backup_export import (
     run_backup_batch,
     validate_dest_dir,
 )
+from core.source_pack import restore
 
 
 def _touch(path: Path, data: bytes = b"x") -> Path:
@@ -109,7 +111,7 @@ def test_presets_filter_rules(tmp_path: Path):
     assert "A1.files/project.zip" in rels_rev
     assert "A1_textured.obj" not in rels_rev
 
-    inc_full, _, _ = collect_project_files(od, preset="full_master")
+    inc_full, _, _ = collect_project_files(od, preset="final_edit")
     rels_full = {r for _, r, _ in inc_full}
     assert "A1_textured.obj" in rels_full
     assert "A1_textured.png" in rels_full
@@ -136,6 +138,65 @@ def test_presets_filter_rules(tmp_path: Path):
     assert "report.json" in rels_deliv
     assert "A1_polish.blend" not in rels_deliv
     assert "work/state.json" not in rels_deliv
+
+
+def test_final_edit_keeps_photos_and_source_data(tmp_path: Path):
+    ws = tmp_path / "ws"
+    od = _make_fake_output(ws, "output_A1_metashape_r2_20261221", "A1")
+    _touch(od / "work" / "nguon" / "output_A1_r1" / "work" / "pose_1" / "tex_pose_1.obj", b"src")
+    _touch(od / "work" / "cach_dung_r2" / "ghep.py", b"print()")
+    _touch(od / "work" / "pose_1" / "tex_pose_1.obj", b"scratch")
+    (od / "work" / "joint_input" / "jpg").mkdir(parents=True)
+    os.link(od / "jpg" / "IMG_0001.JPG", od / "work" / "joint_input" / "jpg" / "IMG_0001.JPG")
+    (od / "model" / "A1_textured.glb").write_bytes((od / "A1_textured.glb").read_bytes())
+    _touch(od / "model" / "A1_textured_natural.glb", b"variant only here")
+
+    rels = {r for _, r, _ in collect_project_files(od, preset="final_edit")[0]}
+    assert {"jpg/IMG_0001.JPG", "input/pose1/IMG_0001.JPG", "A1.psx", "A1.files/project.zip", "A1_polish.blend",
+            "work/polish/A1_edit_8k.png", "work/pose_1/project.files/chunk.zip", "work/cach_dung_r2/ghep.py",
+            "work/nguon/output_A1_r1/work/pose_1/tex_pose_1.obj", "model/A1_textured_natural.glb"} <= rels
+    assert not rels & {"model/A1_textured.glb", "work/pose_1/tex_pose_1.obj", "work/master_with_uv.obj",
+                       "work/masks_eroded/m1.png", "_agisoft_backup/old.psx", "work/joint_input/jpg/IMG_0001.JPG"}
+
+    for mode in ("zip_store", "folder"):
+        res = export_single_project(od, tmp_path / mode, preset="final_edit", mode=mode)
+        assert res["status"] == "exported" and not res["warning"]
+        into = tmp_path / f"may_khac_{mode}"
+        out = restore(Path(res["dest_path"]), into)
+        assert (out / "work/joint_input/jpg/IMG_0001.JPG").read_bytes() == b"rawphoto" * 500
+
+
+def test_psx_photos_outside_output_are_reported(tmp_path: Path):
+    od = _make_fake_output(tmp_path / "ws", "output_A1_metashape_r1_20261221", "A1")
+    frame = od / "A1.files" / "0" / "0" / "frame.zip"
+    frame.parent.mkdir(parents=True)
+    with zipfile.ZipFile(frame, "w") as zf:
+        zf.writestr("doc.xml", '<photo path="../../../jpg/IMG_0001.JPG"/><photo path="../../../../goc/IMG_0002.JPG"/>')
+    _touch(tmp_path / "ws" / "goc" / "IMG_0002.JPG")
+    assert [Path(p).name for p in psx_missing_photos(od)] == ["IMG_0002.JPG"]
+    assert "1 ảnh" in export_single_project(od, tmp_path / "d", preset="final_edit")["warning"]
+
+
+def test_final_version_table_beats_newest(tmp_path: Path):
+    for ver in ("r1_20261221", "r2_20261222", "p1_20261223"):
+        _make_fake_output(tmp_path, f"output_B-2(1)_metashape_{ver}", "B")
+    latest = lambda: [p["folder_name"] for p in discover_backup_projects(tmp_path)["projects"] if p["is_latest"]]
+    assert latest() == ["output_B-2(1)_metashape_p1_20261223"]
+    (tmp_path / "BAN_CHOT.md").write_text(
+        "| Hiện vật | Bản chốt |\n|---|---|\n| Khăn B-2(1) (hoa sen) | `r2_20261222` | tốt |\n", encoding="utf-8")
+    assert latest() == ["output_B-2(1)_metashape_r2_20261222"]
+
+
+def test_final_table_can_keep_two_versions_of_one_artifact(tmp_path: Path):
+    for ver in ("r1_20261221", "r2_20261222", "p1_20261222", "r3_20261223"):
+        _make_fake_output(tmp_path, f"output_G-7_metashape_{ver}", "G")
+    (tmp_path / "BAN_CHOT.md").write_text(
+        "| Hiện vật | Bản chốt |\n|---|---|\n| Gùi G-7 | `r2_20261222` | scan |\n| Gùi G-7 | `p1_20261222` | ảnh |\n",
+        encoding="utf-8")
+    scan = discover_backup_projects(tmp_path)
+    kept = [(p["folder_name"][-11:], p["final_rank"]) for p in scan["projects"] if p["is_latest"]]
+    assert sorted(kept, key=lambda k: k[1]) == [("r2_20261222", 1), ("p1_20261222", 2)]
+    assert scan["summary"]["unique_artifacts"] == 1 and scan["summary"]["older_version_folders"] == 2
 
 
 def test_discover_groups_latest_version(tmp_path: Path):

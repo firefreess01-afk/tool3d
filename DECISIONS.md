@@ -1,5 +1,141 @@
 # DECISIONS — quyết định quan trọng (mới nhất ở trên, vài dòng mỗi mục)
 
+## 2026-12-28 — Cổng chất lượng + hàng đợi qua đêm — THỬ NGHIỆM, mặc định tắt
+- **Vì sao:** mọi báo cáo cũ đều SUCCESS, kể cả bản hỏng; silhouette IoU không thấy texture xoay lệch hay mờ (giỏ 181m-32 r1 lệch 8,7° vẫn IoU 0,97). Treo máy qua đêm cần biết sáng ra phải xem món nào.
+- **Cổng** (`core/quality_gate.py`, cờ `quality_gate.enabled`): dừng sớm khi mask rỗng / quá ít ảnh ghép được / khối lệch hẳn; cuối luồng `core/photo_check.py` dựng hình OBJ từ đúng vị trí máy ảnh rồi so với ảnh thật
+  (viền, lệch họa tiết, giống họa tiết, độ nét, màu). Ra `quality_gate.json` (Đạt / Cần xem lại / Dừng / Lỗi + lý do) và `qa_so_voi_anh.jpg`. Chạy tay: `python -m core.quality_gate <output>`.
+- **Ngưỡng** đặt theo 42 output đã có, xem lại bằng mắt các ca sát ngưỡng. Chấm bằng CPU (ray casting) vì bộ dựng hình GPU của open3d cho khung đen/cũ, đo hai lần ra hai số.
+- **Cổng KHÔNG bắt được:** loang sáng tối nhẹ (khăn r1), mờ nhẹ (giỏ r2), miệng ca nứt (7075 r3), móc dao cụt (6700 r2). Đồ mềm chỉ chấm tư thế đầu. "Đạt" không thay cho mắt người.
+- **Hàng đợi** (`core/night_queue.py`, tab Hàng loạt): một món lỗi không kéo sập cả hàng; dừng nhận món mới khi ổ còn dưới 50 GB; quá 6 giờ thì bỏ món đó; giữ máy không ngủ; mất điện thì mở lại panel bấm "Chạy tiếp". Chưa áp dụng cho `batch_run.py` (chạy bằng lệnh).
+- Xem lại quyết định bật mặc định sau 4–6 tuần dùng thật.
+
+## 2026-12-28 — Vật mảnh: SAM 2 tự chấm điểm (`sam2-auto`)
+- **Vì sao:** BiRefNet lấy cả bàn xoay khi chụp vật mảnh (dao 6700: IoU 0,39); SAM 2 làm được nhưng phải chấm tay.
+- **Chọn:** `core/sam2_auto.py` trong tool mask: BiRefNet chạy thử 24 ảnh, chỉ giữ ảnh tách đúng vật làm mẫu, SAM 2 bám cả bộ, soát từng ảnh, ảnh thiếu một phần thì bù làm mẫu mới và bám lại 1 lượt.
+  `auto_mask.model: auto` dùng nó cho loại `thin-long`. Tool chưa có `sam2-auto` hoặc không tìm được ảnh mẫu → `birefnet-general` kèm cảnh báo trong log.
+- **Đo (IoU trung vị / thấp nhất so với mask đang có):** dao mặt trên 0,997 / 0,969 · dao mặt dưới 0,992 / 0,921 · gậy 1183 mặt A 0,999 / 0,982 · mặt B 0,999 / 0,992.
+- **Cửa sổ phóng to:** Zoom-Crop của tool là hình vuông, cắt cụt hai đầu vật dài hơn chiều cao ảnh. Đã sửa ngay trong `core/sam2_tracker.py` của tool mask (cửa sổ chữ nhật khi vật dài, tối đa 2:1), dùng chung cho `sam2-auto` và chấm tay. Bản cũ: `sam2_tracker.py.bak_20261228`.
+- **Còn yếu:** ảnh chụp sát mặt bàn có thể mất đầu móc rất nhỏ (dao, vài ảnh); nền lộn xộn thì phần soát hay báo nhầm.
+
+## 2026-12-28 — Tool mask và panel tách riêng, nói chuyện qua một lệnh (`mask_cli.py`)
+- **Vì sao:** panel giữ bản sao tool mask cũ và gọi thẳng code bên trong; đường dẫn máy này sai nên nó lặng lẽ dùng bản cũ.
+- **Chọn:** file `mask_cli.py` nằm trong tool mask (từ v4.1) là giao diện cố định: `--info`, `--input/--output/--mask-dirname/--model`. Panel (`core/auto_mask.py`) chỉ gọi lệnh đó; bản cũ chưa có file này vẫn chạy qua `tools/auto_mask_runner.py`.
+  Đường dẫn trong `auto_mask.tool_dir` sai thì báo lỗi, không tự chuyển sang bản trong `tools\`.
+- **`auto_mask.model: auto`:** vải, giấy phẳng trên bàn tối → `birefnet-table`, còn lại → `birefnet-general`. Đo 9 món × 6 ảnh, IoU so với mask đang có (general / table / dis):
+  vải thêu 0,86 / **1,00** / 0,12 · khăn móc 0,96 / 0,92 / 0,92 · gối 1,00 / 0,99 / 0,43 · áo manocanh 0,99 / 0,88 / 0,99 · giỏ 0,94 / 0,36 / 0,65 ·
+  dao 0,39 / 0,18 / 0,23 · lược 0,92 / 0,89 / 0,91 · ca nhôm 0,99 / 0,90 / 0,84 · gùi 1,00 / 0,76 / 1,00. `birefnet-general` bản cũ và mới cho kết quả như nhau.
+  Mask đối chiếu là mask đang dùng, có thể do chính các model này tạo ra, nên chỉ dùng để loại cách hỏng.
+- **Còn lại:** bản sao trong `tools\` chưa gỡ: chờ tool mask có kho Git riêng để máy khác cài được.
+
+## 2026-12-28 — Gợi ý loại hiện vật từ chính ảnh (`core/artifact_recognizer.py`) — THỬ NGHIỆM, mặc định tắt
+- **Vì sao:** panel đoán theo tên thư mục (`matA/matB` = vải mỏng) và độ mỏng STL. Chấm trên 47 món có sẵn: đúng chế độ 32/47, ngoài vải phẳng chỉ 13/28, gối sai 6/7.
+- **Chọn:** SigLIP 2 chạy tại máy, so 6 ảnh với câu mô tả từng loại; panel hiện 3 gợi ý + model tool mask, người dùng chọn. Không gửi ảnh ra ngoài, khoảng 12 giây một món.
+- **Đo:** mô tả dịch nguyên văn từ ví dụ của preset: 37/47 đúng ngay, 46/47 trong 3 gợi ý. Mô tả đang dùng: 43/47 và 47/47, nhưng vài câu viết sau khi đã xem ảnh nên số này lạc quan; cần món mới để đo thật.
+- **Chưa làm:** gợi ý model mask lấy từ hướng dẫn của tool mask, chưa đo; không phân biệt `cloth-1side`, `mannequin-hard`; tab Hàng loạt chưa có; Python đang mượn `.venv` của tool mask (chỉ đọc).
+- **Bỏ khi đạt:** đủ khoảng 20 món mới mà vẫn hơn thì thay phần đoán theo từ khóa trong `core/batch_manager.py`.
+
+## 2026-12-27 — Gối: có STL thì bẻ theo tư thế lật, không STL thì ghép 2 tấm — THỬ NGHIỆM, mặc định tắt
+- Ca gốc: gối 9167D-2100 (64 ảnh mặt thêu, 76 ảnh mặt lưng, STL, có GLB mẫu làm tay). Cách cũ khớp mặt lưng sai: co 13 %, ngược 180°, IoU 0,73.
+- **Có STL, `multiface.soft_flip_bend`** (`core/soft_flip_register.py`, `core/cloth_arap.py`): tỉ lệ chung lấy từ nền đứng yên (`ms_background_align.py`), thử cả 0° và 180°,
+  bẻ viền nhưng giữ chiều dài vải (ARAP), kéo theo viền mask + hàng lỗ rua. IoU mặt lưng 0,976, viền lệch 0,65 mm. TPS từ cùng vị trí đầu chỉ được 0,869.
+  Kèm `core/openwork_clean.py`: mặt nào lỗ rua in lệch lỗ thật > 0,5 mm thì sơn lại bằng màu vải (đo: mặt thêu 0,41, giữ nguyên; mặt lưng 0,66, sơn). Ngưỡng mới dựa trên một gối.
+- **Không STL, `photo_only_merge: two-shell`** (`core/soft_two_shell.py`): mỗi mặt một tấm, khâu ở viền thành khối kín rồi tô màu qua đường có STL. So với scan: mặt thêu lệch trung vị 0,69 mm,
+  mặt lưng 1,9 mm (p90 12 mm, bụng gối lúc quét và lúc chụp phồng khác nhau). Độ sâu phải giảm 4 lần: giảm 2 lần thì vải trắng trơn bị thủng giữa.
+- **Còn lại:** lỗ rua trên scan bít một nửa (2,9 so với 5,8 mm² ở bản mẫu, có lẽ khoét tay), bản không STL chỉ có lỗ vẽ; lưng có gợn nhẹ; hòa màu trên lưới 3,86 triệu mặt khoảng 20 phút.
+- **Tiếp:** thử two-shell trên goi-1 (cách cũ hỏng hẳn mà tool vẫn báo COMPLETED) và 1729-D534. Đạt cả hai thì thay `chunks` ở preset `pillow` và xóa cách ghép đó; không đạt thì xóa cách mới.
+
+## 2026-12-27 — Mỗi hiện vật một thư mục, kết quả nằm cạnh ảnh gốc (`core/artifact_folder.py`) — THỬ NGHIỆM, chưa nối vào panel
+- **Bố cục:** `<hiện vật>/{jpg, mask, *.stl, THONG_TIN.txt}/project/<bản>/{model, *.psx + *.files, *_polish.blend, work, report.json}`. Các bản dùng chung một bộ ảnh + mask.
+- **Vì sao:** `output_*` nằm trong tool, mỗi bản chép lại ảnh; muốn mang đi hay sao lưu phải gom từ nhiều nơi.
+- **Đo trên gùi 1108-M.953 (r5 + p1):** 8,3 GB so với 17,3 GB. Đổi tên thư mục cha: 2 project vẫn mở đủ 381/381 ảnh + mask, tô lại texture và sửa Blender được. Output cũ giữ nguyên.
+- **Chưa thử:** `core.agisoft_export` xuất lại trong bố cục mới; chạy từ panel. Bước tiếp: tùy chọn nơi lưu trong panel (mặc định tắt) → dựng một món nhỏ từ đầu → tốt thì bật mặc định, bỏ kiểu `output_*`.
+
+## 2026-12-27 — Project Metashape gộp nhiều tư thế: mask đủ mọi tư thế; Blender tô được texture 2 trang
+- Khung gộp trước đây chỉ giữ mask của tư thế đầu (gùi: 221/381) → `join_mask_sets()` trong `metashape_scripts/ms_export_project.py`. Gùi r5, p1 đã sửa; **project gộp xuất trước ngày này của món khác thì chưa**.
+- File Blender có một vật liệu + một ảnh tô cho mỗi trang texture. File `.blend` 2 trang cũ phải tạo lại: `python -m core.blender_polish build <output> --overwrite` (ghi đè file cũ).
+- `.bat` xuất lại tự tìm tool: thư mục cha → biến `STL_TEX_HARNESS` → `%LOCALAPPDATA%\stl-tex-harness\root.txt`.
+
+## 2026-12-27 — Gói sao lưu `final_edit` "Bản cuối, sửa được" (`core/backup_final.py`)
+- **Chọn:** gói có ảnh chụp, mask, `.psx`, Blender, `work/nguon`, `work/cach_dung*`; chỉ bỏ thứ biết chắc là bản sao hoặc dựng lại được, file lạ thì giữ. Dùng lại cách gói và khôi phục của `core/source_pack.py`.
+  Bản được chọn sẵn ở mọi gói lấy theo `BAN_CHOT.md`, không có trong bảng mới lấy bản mới nhất.
+- **Bỏ:** gói `full_master` (không có ảnh nên project Metashape khôi phục ra không tô lại được).
+- **Giỏ 181m-32 r4** ghép texture r2 + r3 là làm tay, không đưa vào tool: 10 món còn lại không có gì để ghép.
+
+## 2026-12-27 — Mỗi hiện vật một bản chốt, tự đủ để sửa tiếp
+- **Chọn:** danh sách ở `BAN_CHOT.md`; bản chốt chứa đủ project, ảnh, dữ liệu nguồn, không trỏ sang output khác.
+- **Sửa trong tool** (lỗi làm bản chốt không sửa tiếp được):
+  - `core/agisoft_export.py`: nhận `work/pose_dots` (trước đây dao không có `.psx`); tự tìm lại file khi thư mục tool bị dời; `ms_export_project.py` khớp ảnh theo tên khi đường dẫn tương đối trong `.psx` bị sai.
+  - `core/blender_polish.py`: xuất lại GLB lấy độ nhám, phản chiếu, kim loại, số mặt từ GLB đang có (trước đây luôn về mặc định, đổi kiểu nhìn hiện vật); chặn xuất lại khi ảnh tô cũ hơn texture giao.
+- **Bỏ:** dựa vào `ui_run_config.yaml` để xuất lại (nhiều bản sửa tay không khớp config của nó).
+- **Ngoại lệ:** vật có cả bản dựng khối từ scan và từ ảnh thuần thì giữ bản tốt nhất của mỗi loại (người dùng chọn; hiện chỉ gùi 1108-M.953: r5 và p1). `BAN_CHOT.md` nhận nhiều dòng cho một hiện vật, dòng đầu là bản chính.
+
+## 2026-12-26 — Dao 6700-kl859 r4: khoan lỗ, sáng, nét — LÀM TAY, chưa đưa vào tool
+- Lỗ nhỏ xuyên vật: khối dựng từ viền ảnh bị bịt lỗ, nền trắng in lên texture. Khớp vành lỗ 2 mặt trên 39 ảnh (trùng 0,95) → Ø 5,7 mm → Blender boolean bằng trụ,
+  UV giữ nguyên, thành lỗ lấy màu từ ảnh nhìn chéo (phần trong lỗ là suy ra, không quét được). AO ở thành lỗ đặt về 1 vì màu ảnh đã có bóng.
+- Texture tối đúng như ảnh (ảnh chụp thiếu sáng, nền trắng chỉ 206/255) → nhân đều 1,39 trong không gian tuyến tính, không chỉnh màu.
+- Che vùng mất nét (`core/photo_focus.py`) tốt cho thép mờ (lưỡi 0,82 → 0,92 so với ảnh). Gỗ bóng thì nó chọn trúng ảnh có vệt đèn (chói 0,6 → 1,7 %)
+  → cán giữ texture cũ, chỉ vá chỗ nhòe. Cân sáng từng ảnh không hợp dao (lưỡi loang 9 → 12 %); bỏ hẳn vệt chói làm mờ 24 % cán.
+- Gặp thêm ≥ 2 vật có lỗ xuyên → viết thành module; chưa thì không thêm.
+- **r5 (người dùng chốt làm bản cuối 2026-12-27), đầu móc răng cưa:** tấm móc dày ~1 mm, lưới 0,43 mm không đủ mịn; mask AI cắt cụt chóp móc ở hàng chục ảnh và dính nền trắng ở góc trong; dao xê dịch nên ảnh lệch 1–5 px ở đó.
+  Cách chữa: mask riêng theo độ sáng + sắc màu (thép ấm, bóng đổ xanh), căn lại 6 bậc tự do từng ảnh theo viền móc, khối từ viền lưới 0,18 mm, tô lại bằng camera đã căn. Viền lệch p95 còn 3,6 px, 266/266 ảnh dùng được.
+  Bài học: phép căn giảm trọng số sai số lớn thì phần thiếu cứ thiếu mãi; bỏ ảnh nhìn dọc cạnh thì khối phình dày; bóng đổ sát vật kéo lệch phép căn (bỏ viền mềm).
+
+## 2026-12-26 — Vật cứng có STL, lòng sâu / đan: che vùng mất nét của từng ảnh + cân sáng từng ảnh (`core/photo_focus.py`) — THỬ NGHIỆM, mặc định tắt
+- Ca gốc: giỏ 181m-32 r2, người dùng báo texture mờ, màu không đều. Đo: 29 % lòng giỏ mất hơn nửa chi tiết so với ảnh (mặt ngoài 1,8 %).
+  Máy lấy nét ở vành nên lòng giỏ nhòe; Metashape vẫn chọn ảnh gần và thẳng góc nhất dù ảnh nhòe ở đó.
+- `multiface.rigid_focus_masks`: chia ảnh thành ô, so độ nét với các ảnh khác thấy cùng chỗ, che ô kém (< 0,55). Chỗ nào cũng giữ ít nhất ảnh tốt nhất;
+  bề mặt trơn không có chi tiết thì không xét. `rigid_soft_camera_reject` (bỏ cả ảnh) không hợp vì làm mất phần vành đang nét.
+- `multiface.rigid_even_photos`: mỗi ảnh 1 hệ số sáng (+ cân trắng ±4 %) giải từ các chỗ nhiều ảnh cùng thấy. Độ loang giảm một nửa (trong 14 → 7 %, ngoài 8 → 4 %).
+- `multiface.rigid_weave_gaps`: bỏ nền trắng lọt kẽ đan khỏi ảnh tô, rồi chạy `texture_retouch gaps` trước khi xuất GLB. Chỉ cho đồ đan màu ấm, không có sơn / men trắng.
+- `multiface.rigid_glb_blender`: GLB bake từ texture hoàn chỉnh. GLB Metashape báo có normal / AO nhưng file chỉ có lớp màu.
+- **Kết quả (lòng giỏ, độ nét so với ảnh tốt nhất):** OBJ 0,62 → 0,92; GLB 0,52 (4K) → 0,82 (8K, ~20 MB). Chỗ bệt (mất > nửa chi tiết) 29 % → 0 %.
+- **Chưa giải quyết:** kẽ thưa sát dưới vành, STL là màng kín nên texture ở đó vẫn lem tối. Hướng xử lý: khoét lỗ trong GLB theo ảnh (chưa làm, chờ người dùng).
+- **Đã thử, bỏ:** `out_of_focus_filter` của Metashape (không đổi gì: 0,61); `calibrateColors` (sai lệch sáng 11 → 35 %); chỉ che nền trắng, không che vùng mất nét (0,58).
+- Xét lại trước 2027-02-06: tốt hơn trên ≥ 2 vật lòng sâu nữa → bật mặc định và xóa `rigid_soft_camera_reject`; không → xóa.
+
+## 2026-12-26 — Vật tối/trơn trên bàn xoay có chấm: camera lấy từ chấm + viền vật — THỬ NGHIỆM, mặc định tắt
+- Ca gốc: dao 6700-kl859 (cán gỗ đen gần tròn, 2 mặt, chỉ có ảnh). Ghép chung bằng điểm khớp trên vật đặt sai 122/195 camera, mất gần hết lưỡi.
+- Cách mới (`core/pose_dots_align.py`): chấm trên bàn cho vị trí từng ảnh (`core/dot_resection.py`); viền vật cho biết vật nằm đâu trong từng ảnh
+  (`core/object_motion.py`, vì dao tựa trên mũi móc nên xê dịch vài mm giữa các vòng chụp); Metashape chỉ dựng lưới (`ms_known_cameras.py`).
+- Thép và gỗ cháy ít vân nên lưới Metashape vẫn sần, mất móc (trùng ảnh 0,89). Khối dựng từ viền mọi ảnh trùng 0,98 → tự dùng khối này khi > 0,95 và
+  hơn lưới Metashape ≥ 0,03. Giới hạn: viền ảnh không thấy chỗ lõm (lòng bát, rãnh khắc), chỗ đó chỉ có trong texture.
+- Mỗi ảnh được dung sai khi gọt khối (`slack`) + mặt đứng yên làm chuẩn: không có thì khối co dần qua từng vòng khớp (630 → 624 mm, ngang 54 → 47 mm).
+- Sai số viền trung vị nhỏ không có nghĩa là đúng: vật dài nhìn dọc trượt được theo hướng nhìn (6 ảnh lệch đầu lưỡi ~100 px, trung vị chỉ 3 px, cắt cụt móc).
+  `repair_photos` soi độ trùng cả hình bóng, khớp lại từ ảnh kề, không được thì loại.
+- `core/mask_thin_parts.py`: mask AI bỏ mất tấm móc nhìn nghiêng (6 px) ở ~20 ảnh → trả lại phần tối, mảnh, nhô ra khỏi mask.
+- `core/align_masks.py` nhận thêm chấm TỐI trên bàn trắng (tự chọn tối/sáng).
+- Metashape mỗi lần cho số chấm 3D khác nhau (20 rồi 12 trên cùng bộ ảnh, lần 12 làm hỏng cả bản dựng) → `grow_layout` tìm nốt chấm thiếu trên mặt bàn.
+- Đã thử rồi bỏ: khớp mọi cặp ảnh; ghép từng mặt rồi khớp 2 lưới; tinh chỉnh camera bằng điểm khớp (viền lệch 1,1 → 3,3 px, có ảnh 40 px).
+- Bật: `multiface.photo_only_rigid_dots_per_pose: true`. Xét lại trước 2027-02-06: tốt hơn trên ≥ 2 vật nữa → bật khi thấy đủ chấm; không → xóa.
+
+## 2026-12-26 — Vật tròn xoay có STL: xoay lưới theo điểm khớp (`core/axisym_tiepoints.py`) — THỬ NGHIỆM, mặc định tắt
+- Ca gốc: giỏ mây 181m-32. Viền ảnh không cho biết góc xoay quanh trục: nan đan của STL lệch 8,7° so với texture dù IoU 0,97.
+  Khớp điểm Metashape với bề mặt STL: 0,52 → 0,27 mm, nút buộc vành trùng ảnh. Bỏ kết quả nếu tỉ lệ đổi > 1 % hoặc không khá lên rõ.
+- Bật: `registration.axisym_tiepoint_azimuth: true`. Xét lại trước 2027-02-06.
+- `python -m core.texture_retouch gaps <obj>`: nền trắng lọt qua kẽ đan (STL bịt kẽ) → màu bóng tối. Chạy tay, chỉ cho đồ đan màu ấm.
+
+## 2026-12-26 — `photo-only-rigid` không còn báo SUCCESS cho lưới hỏng
+- IoU trung vị < `multiface.photo_only_rigid_fail_median_iou` (0,6) → `status: NEEDS_REVIEW` + dòng lỗi "CHƯA ĐẠT". Dao r1 từng báo SUCCESS ở 0,28.
+
+## 2026-12-26 — Góc nhìn ban đầu chuẩn cho mọi hiện vật (`core/view_orient.py`) — BẬT MẶC ĐỊNH (người dùng yêu cầu)
+- **Chọn:** một hàm `finalize_view_outputs` thay cho 5 chỗ xuất GLB/view OBJ rải rác (kể cả xuất lại sau Blender và sau tự sửa màu, chỗ này trước đây làm mất tư thế đứng).
+  (1) Căn thẳng: tấm mỏng theo 4 mép (`sheet_edge_skew_deg`, thay trục PCA), vật khối theo đáy phẳng thật sự chạm đất (`level_on_base`).
+  (2) AI của tab Auto-QA chọn mặt trước + chiều đứng: 4 chiều xoay đặt cạnh nhau, xáo trộn, 2 lượt trùng nhau mới nhận. Không có AI / không thống nhất → giữ (1), ghi "CẦN XEM LẠI".
+  Khóa: `metashape.view_auto_orient`, `web_glb_turn_deg: auto | 0/90/180/270`, `web_glb_deskew`. Master OBJ giữ tọa độ STL.
+- **Vì sao:** khăn gần vuông thì trục PCA lệch mép 0,4–28°; nhiều món nằm ngang hoặc lộn ngược.
+- **Đo trên 28 output cũ:** chiều đứng đúng 14/14 món có đáp án; mặt có chữ đọc xuôi đúng 16/16 lượt đa số. Hỏi "cạnh nào là trên" chỉ đúng 5/14 nên bỏ.
+- **Đã thử, bỏ:** suy chiều đứng từ hướng cầm máy (vật xoay trên bàn, độ nhất quán 0,0–0,4).
+- **Model:** `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`. Gói miễn phí tính lượt theo ngày và theo từng model (3.5-flash: 20/ngày), nên không dùng chung model với Auto-QA. Mỗi món 4–7 lượt.
+
+## 2026-12-25 — Khăn thêu có STL (`thin-2sided`): cân sáng + căn trùng ảnh nét (`multiface.thin_even_shading`) — THỬ NGHIỆM, mặc định tắt
+- **Chọn:** `core/photo_shading.py`, chạy ngay trước lớp tô nét. Mỗi ảnh nét được (1) bù sáng tần số thấp (> 12 mm) về trung vị các ảnh chụp thẳng,
+  (2) dịch cục bộ (≤ 4 mm) cho trùng ảnh nét nhất phủ hết khăn. Ảnh gốc không đổi, bản sửa nằm ở `work/pose_*/even_photos/`.
+- **Vì sao:** ảnh nét nhất là ảnh chụp gần, thường dính bóng người/máy (lô 25-12: tối 10–29%). Trộn với ảnh sáng đều → mảng loang trên vải trơn;
+  vải nằm cao/thấp hơn lúc quét vài mm → cùng đường chỉ lệch 1,4 mm giữa các ảnh → vệt đúp nét. Auto-QA (Gemini) chấm 8,5–9,6, không thấy cả hai lỗi.
+- **Kết quả (3 khăn, r1 → r2):** hết mảng loang và vệt đúp; độ nét tăng ở cả 6 mặt (vd 8,7 → 9,6 và 7,4 → 8,3); lệch họa tiết 2 mặt gần như cũ (0,17–0,26 mm). Thêm ~30 giây mỗi mặt.
+- **Đã thử, bỏ:** loại hẳn ảnh dính bóng (điểm nét của ảnh tốt nhất tụt 24 → 6).
+- **Xét lại trước 2027-02-01:** chạy thêm ≥ 2 khăn `thin-2sided`; không xấu đi thì bật mặc định.
+
 ## 2026-12-24 — Vật bóng, rỗng (ca nhôm 7075/KL.1234): loại "Bóng / phản chiếu" (`shiny`, photo-only-rigid) — THỬ NGHIỆM
 - **Chọn:** 5 khóa mới `multiface.photo_only_rigid_*`, mặc định chung tắt / như cũ, bật trong preset `shiny`:
   `turntable_dots` (`core/align_masks.py`: ghép ảnh bằng vật + chấm trắng trên bàn xoay, chỉ ở tư thế 1; không thấy chấm thì tự bỏ qua),

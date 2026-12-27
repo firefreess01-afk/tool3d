@@ -94,14 +94,15 @@ def test_discover_per_pose_and_single_rigid(tmp_path):
     assert found2["supported"] and found2["artifact_type"] == "rigid"
 
 
-def test_discover_photo_only_rigid_uses_merged_fallback(tmp_path):
+@pytest.mark.parametrize("pose_dir", ["pose_merged", "pose_dots"])
+def test_discover_photo_only_rigid_uses_merged_or_dots(tmp_path, pose_dir):
     out, obj = _out_dir(tmp_path)
     ph = _photos(tmp_path / "in", ["a.jpg"])
-    _pose_dir(out / "work" / "pose_merged", ph)
+    _pose_dir(out / "work" / pose_dir, ph)
     np.save(str(out / "work" / "T_ms_to_stl.npy"), np.eye(4))
     found = ax.discover_export_sources(out, _report("photo-only-rigid", obj))
     assert found["supported"], found
-    assert found["sources"][0]["pose_id"] == "pose_merged"
+    assert found["sources"][0]["pose_id"] == pose_dir
 
 
 @pytest.mark.parametrize(
@@ -138,6 +139,18 @@ def test_link_photos_hardlinks_and_prefixes_name_clashes(tmp_path):
     # second export reuses the links instead of duplicating them
     _, stats2 = ax.link_photos(srcs, jpg)
     assert stats2["reused"] == 3 and len(list(jpg.iterdir())) == 3
+
+
+def test_link_photos_uses_restored_jpg_when_originals_are_gone(tmp_path):
+    out = tmp_path / "output_X"
+    (out / "jpg").mkdir(parents=True)
+    (out / "jpg" / "DSC1.JPG").write_bytes(b"photo")
+    cams = tmp_path / "cameras.json"
+    cams.write_text(json.dumps({"cameras": [{"photo_path": "X:/may_cu/DSC1.JPG"}, {"photo_path": "X:/may_cu/DSC2.JPG"}]}),
+                    encoding="utf-8")
+    path_map, stats = ax.link_photos([{"cameras_json": str(cams), "pose_id": "pose_1"}], out / "jpg")
+    assert [Path(p).name for p in path_map.values()] == ["DSC1.JPG"]
+    assert stats["reused"] == 1 and stats["missing"] == 1
 
 
 def test_manifest_and_merge_flag(tmp_path):
@@ -226,3 +239,50 @@ def test_panel_override_maps_agisoft_options(tmp_path):
     p = _write_override_config(tmp_path / "out", {"export_agisoft": False, "agisoft_dense": True})
     cfg = yaml.safe_load(p.read_text(encoding="utf-8"))
     assert cfg["agisoft_project"] == {**cfg["agisoft_project"], "export": False, "build_dense": True}
+
+
+def test_export_finds_files_after_harness_folder_moved(tmp_path):
+    old = Path("Z:/cu/stl-tex-harness")
+    out = tmp_path / "output_A_r2"
+    photo = tmp_path / "output_A_r1" / "work" / "jpg" / "DSC1.JPG"
+    photo.parent.mkdir(parents=True)
+    photo.write_bytes(b"x")
+    out.mkdir()
+    obj = out / "A_textured.obj"
+    obj.write_text("v 0 0 0\n", encoding="utf-8")
+    assert ax.relocate(old / "output_A_r2" / obj.name, tmp_path) == obj
+    cams = out / "cameras.json"
+    ph = str(old / "output_A_r1/work/jpg/DSC1.JPG")
+    cams.write_text(json.dumps({"cameras": [{"photo_path": ph}]}), encoding="utf-8")
+    path_map, stats = ax.link_photos([{"cameras_json": str(cams), "pose_id": "pose_1"}], out / "jpg")
+    assert stats["missing"] == 0 and (out / "jpg" / "DSC1.JPG").is_file()
+    assert list(path_map) == [ax._norm(ph)]
+
+
+def test_merged_chunk_gets_masks_of_every_pose(monkeypatch):
+    """mergeChunks leaves one mask set per pose with only the first active; all must end up in it."""
+    import importlib.util
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "Metashape", types.ModuleType("Metashape"))
+    spec = importlib.util.spec_from_file_location("ms_export_project_test", ax.EXPORT_SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    cams = [types.SimpleNamespace(name=n, mask=None) for n in "abc"]
+    cams[0].mask = "mask-a"
+
+    class MaskSet:
+        def __init__(self, items):
+            self.items_ = items
+
+        def keys(self):
+            return [c for c, _ in self.items_]
+
+        def __getitem__(self, cam):
+            return next(m for c, m in self.items_ if c is cam)
+
+    chunk = types.SimpleNamespace(cameras=cams, mask_sets=[MaskSet([(cams[0], "mask-a")]), MaskSet([(cams[1], "mask-b")])])
+    assert mod.join_mask_sets(chunk) == 0
+    assert [c.mask for c in cams] == ["mask-a", "mask-b", None]  # c never had a mask

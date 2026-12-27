@@ -176,7 +176,9 @@ def c_mask_model():
         return PASS, "auto_mask tat - bo qua"
     model = str(s.get("model") or "birefnet-general")
     home = Path.home()
-    if (home / ".rembg" / "models" / model).exists() or (home / ".u2net" / f"{model}.onnx").exists():
+    # auto = general or table; the tool's "birefnet-table" runs on the birefnet-hrsod weights
+    need = {"auto": ["birefnet-general", "birefnet-hrsod"], "birefnet-table": ["birefnet-hrsod"], "sam2-auto": ["birefnet-general"]}.get(model, [model])
+    if all((home / ".rembg" / "models" / m).exists() or (home / ".u2net" / f"{m}.onnx").exists() for m in need):
         return PASS, f"{model} da tai san"
     return WARN, f"Chua co model {model} -> lan mask dau se tai ~1 GB giua chung. Chay SETUP buoc 3 de tai truoc"
 

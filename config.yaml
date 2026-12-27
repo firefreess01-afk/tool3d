@@ -58,6 +58,9 @@ metashape:
   web_glb_roughness: null      # null = mặc định (0.96 tấm mỏng, 0.90 còn lại)
   web_glb_specular: null       # độ phản chiếu (photo-only-rigid): null = 0.25; vải / len = 0 (khác 0 → phủ bóng, viền trắng như nhựa)
   web_glb_normal_size: 0       # px normal map GLB (photo-only-rigid); 0 = bằng web_glb_texture_size
+  view_auto_orient: true       # GLB + view OBJ: tự đánh giá mặt trước và chiều đứng (AI của tab Auto-QA); không có AI → chỉ căn thẳng theo hình khối
+  web_glb_turn_deg: auto       # auto = theo đánh giá trên; hoặc 0/90/180/270 (tấm mỏng, xoay cố định theo chiều kim đồng hồ, không hỏi AI)
+  web_glb_deskew: true         # tấm mỏng gần chữ nhật: căn thẳng theo 4 mép thay cho trục PCA (khăn gần vuông hay bị chéo vài độ)
   web_glb_bake_normal: true    # false: bỏ normal map GLB (tấm phẳng kim loại: normal map vẽ răng cưa lên diềm)
   calibrate_colors: false      # true: cân sáng giữa các ảnh trước khi tô (photo-only-rigid; ảnh ngược sáng 1 phía), không đổi cân trắng
 
@@ -82,6 +85,8 @@ registration:
   axisym_azimuth_refine: true  # Bodies of revolution (cans, vases, lamps): lock the rotation about the axis
                                # with asymmetric parts (hooks, clips, handles) vs camera masks; ICP/IoU cannot
   axisym_min_gain: 0.05        # Min gain of asymmetric-part mask precision to apply the rotation
+  axisym_tiepoint_azimuth: false  # thử nghiệm 2026-12-26: đồ tròn đan/chạm (giỏ, mẹt) – dò góc xoay quanh trục bằng độ gồ ghề
+                               # của điểm 3D từ ảnh; ICP thường kẹt lệch vài độ (181m-32: 8,7°)
   max_retries: 3
   icp_stages:
     - distance_ratio: 0.08
@@ -132,6 +137,7 @@ multiface:
   thin_detail_strength: 1.0     # độ đậm normal map (1 = đúng độ cao đo được)
   thin_pattern_orientation_check: true   # thin-2sided: kiểm tra hướng 0/90/180/270° mặt B theo họa tiết xuyên vải
   thin_pattern_orientation_min_gain: 0.06
+  thin_even_shading: false      # thin-2sided: bù bóng che loang trên ảnh nét trước khi tô (chống mảng sáng tối) — thử nghiệm
   # Mode C (`soft-deformable`: pillows, stuffed bags with straps)
   tps_anchors: 300              # Coarse visible anchors (Stage 2 auto-refines to 2.5x = 750 ruffle-biased anchors)
   tps_max_displacement_ratio: 0.16  # Max deformation cap (16% of object diagonal for floppy ruffles/straps)
@@ -144,9 +150,10 @@ multiface:
   soft_photo_yaw_check: true    # STL + 2 poses: settle 180deg front/back swap by photo detail on the sides
   soft_photo_yaw_min_gain: 0.10
   soft_fill_holes_3d: true      # Fill unseen creases / stripped texels from nearby painted surface in 3D
+  soft_flip_bend: false         # thử nghiệm 2026-12-27: vải mềm có STL, lật mặt 2: tỉ lệ lấy từ nền đứng yên, thử chiều 0/180 độ, bẻ viền giữ chiều dài vải (core/soft_flip_register.py)
   soft_tall_top_lock: 0.40      # Upright 2-pose object: pose 1 owns everything above 40% height (straps); null = off
   # Photo-only soft (no STL, 2 poses: upright + flipped, e.g. handbags)
-  photo_only_merge: joint       # joint (one-chunk align, recommended) | chunks (Align/Merge Chunks) | rim | cloth-bag (túi vải 2 phom, core/cloth_bag, thử nghiệm)
+  photo_only_merge: joint       # joint (one-chunk align, recommended) | chunks (Align/Merge Chunks) | rim | cloth-bag (túi vải 2 phom, core/cloth_bag, thử nghiệm) | two-shell (gối viền rộng, core/soft_two_shell.py, thử nghiệm 2026-12-27)
   photo_only_deform_fuse: true  # per-pose meshes + deformation graph: pose 2 bent onto pose 1, only its base is kept
   photo_only_size_ref: body     # body = longest edge without straps/strings | overall
   cloth_bag_size_ref: flat_width  # cloth-bag: kích thước nhập vào là nửa chu vi thân = bề ngang trải phẳng (flat_width) | cạnh dài nhất (longest)
@@ -171,6 +178,7 @@ multiface:
   photo_only_rigid_max_uv_faces: 300000
   photo_only_rigid_mannequin: false         # manocanh: dựng đứng theo chiều cầm máy (EXIF) + cắt trụ đỡ (core/mannequin_frame.py)
   photo_only_rigid_turntable_dots: false    # ghép ảnh nhờ chấm trắng dán trên bàn xoay (chỉ tư thế 1; tự bỏ qua nếu không thấy chấm)
+  photo_only_rigid_dots_per_pose: false    # thử nghiệm 2026-12-26: vật tối/trơn trên bàn xoay có chấm – camera lấy từ chấm + viền vật, lưới từ viền khi hơn lưới Metashape (dao 6700-kl859, DECISIONS.md)
   photo_only_rigid_volumetric_masks: true   # gọt lưới theo mask mọi ảnh; 1 mask AI cắn vào vật là rách lưới -> vật đặc, bóng nên tắt
   photo_only_rigid_consensus_mesh: false    # dựng lưới từ các điểm nhiều ảnh cùng xác nhận (core/depth_consensus.py): vách mỏng, bóng không bị nứt / vòng ảo
   photo_only_rigid_cavity_smooth: 0         # làm mịn riêng trong lòng vật rỗng (cốc, nồi), tỉ lệ cạnh dài nhất; ~0.04 cho kim loại bóng
@@ -201,6 +209,11 @@ multiface:
   rigid_primary_fill_min_island_frac: 0.15  # bỏ mảng lấp < 15% mảng lớn nhất (vd mặt dưới dây quai rời, ở buổi kia nằm chỗ khác)
   rigid_soft_camera_ratio: 0.5     # mờ = độ nét < 0.5 x trung vị
   rigid_soft_camera_min_sharp_views: 2
+  # THỬ NGHIỆM 2026-12-26 (giỏ 181m-32, DECISIONS.md): vật cứng có STL, lòng sâu / đan
+  rigid_focus_masks: false         # che riêng VÙNG mất nét của từng ảnh khỏi bước tô (lòng giỏ nhòe vì máy lấy nét ở vành) — core/photo_focus.py
+  rigid_even_photos: false         # mỗi ảnh 1 hệ số sáng (+ cân trắng ±4%) cho khớp các ảnh khác: hết mảng sáng tối do ảnh chụp khác phơi sáng
+  rigid_weave_gaps: false          # đồ đan màu ấm: nền trắng lọt qua kẽ đan không tô lên nan, kẽ thành màu tối (KHÔNG dùng cho đồ có men / sơn trắng)
+  rigid_glb_blender: false         # GLB bake bằng Blender từ texture hoàn chỉnh: có normal map thật (GLB Metashape xuất không kèm normal/AO)
   rigid_consistency_report: true   # P0: ghi work/multipose_consistency.json (M1 lệch viền px, M2 lệch họa tiết mm, M3 ΔE)
 
 blender:
@@ -219,12 +232,32 @@ auto_mask:
   enabled: true                # main.py --auto-mask / --no-auto-mask
   tool_dir: ""                 # trống = tools\Batch_AI_Background_Remover_v4.0 (đi kèm project)
   python: ""                   # trống = <tool_dir>\.venv\Scripts\python.exe
-  model: "birefnet-general"    # birefnet-general | birefnet-hrsod | birefnet-general-lite | isnet-general-use | u2net ...
+  model: "birefnet-general"    # auto (theo loại hiện vật + bàn tối/sáng, cần tool mask v4.1) | sam2-auto (vật mảnh) | birefnet-general | birefnet-hrsod | birefnet-general-lite | isnet-general-use | u2net ...
   erode_px: 1                  # co mask trong tool (harness còn erode riêng: metashape.mask_erode_px)
   location: "beside_photos"    # beside_photos: X/jpg/mat-tren -> X/mask/mat-tren (như tool) | work: <out>/work/auto_masks/<pose>
   min_coverage: 0.9            # tỉ lệ ảnh có mask tối thiểu để dùng
   use_gpu: true
   timeout_seconds: 7200
+
+# Nhìn ảnh để gợi ý loại hiện vật + model tool mask khi bấm Quét (core/artifact_recognizer.py). Thử nghiệm 2026-12-27.
+# Model SigLIP 2 chạy tại máy (~2,4 GB VRAM). python = Python nào có torch + transformers, ghi trong config.local.yaml;
+# tải model 1 lần: <python> tools/recognize_runner.py --download (~4,5 GB)
+recognize:
+  enabled: false
+  python: ""
+  timeout_seconds: 180
+
+# Cổng chất lượng (core/quality_gate.py + core/photo_check.py). Thử nghiệm 2026-12-28, bật ở config.local.yaml.
+# Trong lúc dựng: mask rỗng, ghép ảnh hoặc khớp khối hỏng nặng thì dừng sớm (mã 3; chạy lại với --resume là đi tiếp).
+# Dựng xong trong hàng đợi: so model với chính ảnh chụp, món lạ ghi "Cần xem lại" + lý do vào quality_gate.json.
+# Ngưỡng nằm ở DEFAULTS trong core/quality_gate.py. Chấm một output cũ: python -m core.quality_gate output_xxx
+quality_gate:
+  enabled: false
+
+# Hàng đợi chạy qua đêm (tab Hàng loạt, core/night_queue.py)
+night_queue:
+  min_free_gb: 50              # ổ đĩa còn ít hơn mức này thì không dựng món tiếp theo
+  item_timeout_hours: 6        # một món chạy quá lâu thì dừng món đó, sang món sau
 
 # Project Agisoft để sửa tay sau này (core/agisoft_export.py): output_<ID>/<ID>.psx + <ID>.files + jpg/
 # Chunk đã align (tie points, mask, hiệu chỉnh ống kính) đặt về hệ mm của STL, đủ camera (camera bị

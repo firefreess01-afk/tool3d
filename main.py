@@ -7,6 +7,7 @@ import sys
 import traceback
 from pathlib import Path
 
+from core import quality_gate
 from core.auto_mask import ensure_masks_for_dir, fill_missing_pose_masks, list_photos
 from core.multiface_orchestrator import discover_pose_dirs, run_multiface_pipeline
 from core.orchestrator import run_pipeline
@@ -165,6 +166,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Piped stdout on Windows defaults to cp1252: one Vietnamese log line would stop an unattended run
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
     config = load_config(args.config)
@@ -186,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.use_vlm:
         print("[!] --use-vlm da bo (2026-12-18): dung tab Auto-QA trong Control Panel de cham bang AI.")
 
+    quality_gate.arm(config)
     try:
         effective_work_dir = args.work_dir if args.work_dir is not None else (args.out / "work")
         # One flat photo folder without masks (rigid, or a multi-pose folder that gets auto-split
@@ -214,6 +220,7 @@ def main(argv: list[str] | None = None) -> int:
                     single_masks=args.masks,
                 )
             fill_missing_pose_masks(poses_spec, config, effective_work_dir)
+            quality_gate.check_masks([(p["photos_dir"], p.get("masks_dir")) for p in poses_spec])
             run_photo_only_rigid_pipeline(
                 poses_spec=poses_spec,
                 out_dir=args.out,
@@ -234,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
                 auto_split_work_dir=effective_work_dir,
             )
             fill_missing_pose_masks(poses_spec, config, effective_work_dir)
+            quality_gate.check_masks([(p["photos_dir"], p.get("masks_dir")) for p in poses_spec])
             run_stl_free_pipeline(
                 poses_spec=poses_spec,
                 out_dir=args.out,
@@ -252,6 +260,7 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error(f"--stl is required for --artifact-type {args.artifact_type} (only photo-only-* modes run without an STL).")
             if args.photos is None:
                 parser.error("--photos is required when --artifact-type is 'rigid'.")
+            quality_gate.check_masks([(args.photos, args.masks)])
             run_pipeline(
                 stl_path=args.stl,
                 photos_dir=args.photos,
@@ -310,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
                 raise
             fill_missing_pose_masks(poses_spec, config, effective_work_dir)
+            quality_gate.check_masks([(p["photos_dir"], p.get("masks_dir")) for p in poses_spec])
             run_multiface_pipeline(
                 artifact_type=args.artifact_type,
                 stl_path=args.stl,
@@ -324,6 +334,10 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("\nInterrupted by user. Re-run with --resume to continue from last completed stage.", file=sys.stderr)
         return 130
+    except quality_gate.QualityStop as exc:
+        quality_gate.save(args.out, "stopped", [str(exc)], notes=[])
+        print(f"\n[CỔNG] DỪNG SỚM: {exc}", flush=True)
+        return quality_gate.EXIT_CODE
     except Exception as exc:
         traceback.print_exc()
         print(f"\n[ERROR] Pipeline failed: {exc}", file=sys.stderr)

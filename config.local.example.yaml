@@ -10,6 +10,10 @@
 #   executable: "D:\\Apps\\Blender 5.2\\blender.exe"
 # cloudcompare:
 #   executable: "D:\\Apps\\CloudCompare\\CloudCompare.exe"
+# recognize:                    # goi y loai hien vat tu anh
+#   enabled: true
+#   python: "D:\\tools\\Batch_AI_Background_Remover_v4.0\\.venv\\Scripts\\python.exe"   # Python co torch + transformers
 # auto_mask:
 #   tool_dir: "D:\\tools\\Batch_AI_Background_Remover_v4.0"
+#   model: "auto"                # chi khi tool mask la v4.1 tro len
 #   use_gpu: false               # may khong co GPU roi

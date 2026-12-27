@@ -1106,6 +1106,27 @@ def register_stl_to_tie_points(
             if logger:
                 logger.warning("Axisymmetric azimuth refine skipped: %s", exc)
 
+    # 5c. Round but woven / carved bodies: the relief under the tie points locks the angle that
+    # silhouettes and a single ICP start miss (experiment, off by default).
+    if bool(reg_cfg.get("axisym_tiepoint_azimuth", False)):
+        try:
+            from core.axisym_tiepoints import refine_azimuth_by_tie_points
+
+            T_tp, tp_info = refine_azimuth_by_tie_points(
+                stl_pts_dense, stl_normals_dense, tp_pts, T_final, logger=logger
+            )
+            axisym_info = {**(axisym_info or {}), "tie_points": tp_info}
+            if tp_info.get("applied"):
+                T_final = enforce_similarity(T_tp)
+                d_tp, _ = cKDTree(stl_pts_dense).query((T_final[:3, :3] @ tp_pts.T).T + T_final[:3, 3])
+                median_err_mm = float(np.median(d_tp))
+                inlier = d_tp < max(3.0 * median_err_mm, 1e-6)
+                fitness = float(inlier.mean())
+                inlier_rmse_mm = float(np.sqrt(np.mean(d_tp[inlier] ** 2))) if inlier.any() else inlier_rmse_mm
+        except Exception as exc:  # never block registration on this refinement
+            if logger:
+                logger.warning("Tie-point azimuth refine skipped: %s", exc)
+
     scale_ms_to_stl, R_final, t_final = decompose_similarity(T_final)
     rmse_ratio = float(inlier_rmse_mm / max(stl_diag, 1e-12))
     median_err_pct = float(100.0 * median_err_mm / max(stl_diag, 1e-12))

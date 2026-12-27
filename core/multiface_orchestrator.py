@@ -36,13 +36,7 @@ from core.multiface_registration import (
 )
 from core.nonrigid_warp import warp_mesh_nonrigid_tps
 from core.obj_transform import verify_direct_obj_against_stl
-from core.obj_view_export import (
-    export_viewer_obj_from_glb,
-    patch_glb_double_sided,
-    stand_thin_glb_upright,
-    thin_upright_opts,
-    thin_upright_wanted,
-)
+from core.view_orient import finalize_view_outputs
 from core.orchestrator import MS_SCRIPTS_DIR, _run_metashape_script
 from core.engine_shared import (
     compute_pose_visibility_weights_for_rigid,
@@ -906,6 +900,7 @@ def run_multiface_pipeline(
             cameras_json_path=p_cams,
             eroded_masks_dir=(p_work / "masks_eroded" if (p_work / "masks_eroded").is_dir() else masks_dir),
             logger=logger,
+            occlusion_visibility=bool(mf_cfg.get("soft_flip_bend", False)),
         )
         reg_m["nonrigid_warp"] = warp_m
         # Re-audit per-camera Silhouette IoU directly on the WARPED mesh in pose MS space
@@ -1204,7 +1199,20 @@ def run_multiface_pipeline(
                         p0["reg_metrics"] = _soft_warp(p0["pose_id"], p0_work, p0_spec.get("masks_dir"), p0["reg_metrics"])
                         state.mark_stage_done(f"stage3_register_{p0['pose_id']}", p0["reg_metrics"])
 
-                reg_m = _soft_warp(pid, p_work, pspec.get("masks_dir"), reg_m)
+                bent = None
+                if p1_dir_hint is not None and bool(mf_cfg.get("soft_flip_bend", False)) and engine == "metashape":
+                    from core.soft_flip_register import register_flipped_pose
+
+                    p0 = pose_results[0]
+                    p0_spec = next((s for s in poses_spec if s["pose_id"] == p0["pose_id"]), {})
+                    bent = register_flipped_pose(
+                        {**p0_spec, "work_dir": p0["work_dir"]}, {**pspec, "work_dir": p_work}, work_dir, master_uv_obj, reg_m,
+                        lambda a: _run_metashape_script(metashape_exe=metashape_exe, script_path=MS_SCRIPTS_DIR / "ms_background_align.py",
+                                                        script_args=a, timeout_seconds=ms_timeout, logger=logger),
+                        min_camera_iou=float(config.get("registration", {}).get("min_camera_iou", 0.80)),
+                        logger=logger,
+                    )
+                reg_m = bent or _soft_warp(pid, p_work, pspec.get("masks_dir"), reg_m)
             elif artifact_type == "thin-2sided":
                 side_sign = 1 if idx == 0 else -1
                 _, reg_m = register_thin_plane_to_tie_points(
@@ -1353,7 +1361,37 @@ def run_multiface_pipeline(
     if rigid_mp_info:
         tex_metrics["rigid_multipose"] = rigid_mp_info
 
+    def _metashape_web_glb() -> dict[str, Any] | None:
+        """GLB baked by Metashape from the finished master OBJ."""
+        glb_m_out = work_dir / "web_glb_metrics.json"
+        _run_metashape_script(
+            metashape_exe=metashape_exe,
+            script_path=MS_SCRIPTS_DIR / "ms_multiface_texture.py",
+            script_args=[
+                "--mode", "export-web-glb-from-obj",
+                "--project", str(work_dir / "web_glb_export.psx"),
+                "--stl", str(final_obj_path),
+                "--out-glb", str(final_glb_path),
+                "--metrics-out", str(glb_m_out),
+                "--web-glb-faces", str(ms_cfg.get("web_glb_target_faces", 200000)),
+                "--web-glb-tex-size", str(ms_cfg.get("web_glb_texture_size", 4096)),
+            ]
+            + (["--no-web-glb-ao"] if not bool(ms_cfg.get("web_glb_bake_ao", True)) else []),
+            timeout_seconds=ms_timeout,
+            logger=logger,
+        )
+        return json.loads(glb_m_out.read_text(encoding="utf-8")).get("web_glb_info")
+
     if artifact_type == "rigid-multiface" and engine == "metashape":
+        weave_gaps = bool(mf_cfg.get("rigid_weave_gaps", False))
+        focus_masks, even_photos = bool(mf_cfg.get("rigid_focus_masks", False)), bool(mf_cfg.get("rigid_even_photos", False))
+        photo_prep: dict[str, Any] | None = None
+        if weave_gaps or focus_masks or even_photos:
+            from core.photo_focus import prepare_texture_photos
+
+            photo_prep = prepare_texture_photos(
+                pose_results, stl_path, focus=focus_masks, even=even_photos, weave_gaps=weave_gaps, logger=logger
+            )
         manifest_poses = []
         for pr in pose_results:
             T_mat = np.load(str(pr["T_ms_to_stl_path"]))
@@ -1368,7 +1406,7 @@ def run_multiface_pipeline(
                     "project_psx": str(pr["project_psx"]),
                     "transform": {"scale": float(s_val), "R": R_val.tolist(), "t": t_val.tolist()},
                     "bad_cameras": bad_cams,
-                    "eroded_masks_dir": str(pr["eroded_masks_dir"]) if pr["eroded_masks_dir"] else None,
+                    "eroded_masks_dir": str(pr.get("texture_masks_dir") or pr["eroded_masks_dir"] or "") or None,
                     "photo_map": pr.get("photo_map") or {},
                 }
             )
@@ -1379,6 +1417,8 @@ def run_multiface_pipeline(
             pose_results,
             {str(ps.get("pose_id")): str(ps.get("photos_dir", "")) for ps in poses_spec},
         )
+        blender_glb = bool(mf_cfg.get("rigid_glb_blender", False))
+        late_glb = bool(primary_pose) or weave_gaps or blender_glb  # GLB from the finished texture, not inside the Metashape run
         fill_obj_path = work_dir / "primary_fill" / f"{final_obj_path.stem}_fill.obj"
         manifest_path = work_dir / "poses_manifest.json"
         manifest_path.write_text(
@@ -1409,7 +1449,7 @@ def run_multiface_pipeline(
         ]
         if not bool(ms_cfg.get("fill_holes", False)):
             args.append("--no-fill-holes")
-        if bool(ms_cfg.get("export_glb", True)) and not primary_pose:
+        if bool(ms_cfg.get("export_glb", True)) and not late_glb:
             args.extend(
                 [
                     "--out-glb", str(final_glb_path),
@@ -1438,26 +1478,31 @@ def run_multiface_pipeline(
             tex_metrics["dominant_fill_stats"] = fill_unseen_texture_pages(
                 [Path(p) for p in tex_metrics.get("texture_files", [])], logger=logger
             )
-        if primary_pose and bool(ms_cfg.get("export_glb", True)):
-            # GLB after compositing (the Metashape run skipped it): same bake as the multi-page path below.
-            glb_m_out = work_dir / "web_glb_metrics.json"
-            _run_metashape_script(
-                metashape_exe=metashape_exe,
-                script_path=MS_SCRIPTS_DIR / "ms_multiface_texture.py",
-                script_args=[
-                    "--mode", "export-web-glb-from-obj",
-                    "--project", str(work_dir / "web_glb_export.psx"),
-                    "--stl", str(final_obj_path),
-                    "--out-glb", str(final_glb_path),
-                    "--metrics-out", str(glb_m_out),
-                    "--web-glb-faces", str(ms_cfg.get("web_glb_target_faces", 200000)),
-                    "--web-glb-tex-size", str(ms_cfg.get("web_glb_texture_size", 4096)),
-                ]
-                + (["--no-web-glb-ao"] if not bool(ms_cfg.get("web_glb_bake_ao", True)) else []),
-                timeout_seconds=ms_timeout,
-                logger=logger,
-            )
-            tex_metrics["web_glb_info"] = json.loads(glb_m_out.read_text(encoding="utf-8")).get("web_glb_info")
+        if photo_prep:
+            tex_metrics["photo_prep"] = photo_prep
+        if weave_gaps:
+            from core.texture_retouch import darken_gaps_obj
+
+            tex_metrics["weave_gaps"] = darken_gaps_obj(final_obj_path, log=logger.info, fresh=True)
+        if late_glb and bool(ms_cfg.get("export_glb", True)):
+            if blender_glb:
+                rough, spec = ms_cfg.get("web_glb_roughness"), ms_cfg.get("web_glb_specular")
+                tex_metrics["web_glb_info"] = export_web_pbr_glb_universal(
+                    master_obj_path=final_obj_path,
+                    out_glb_path=final_glb_path,
+                    config=config,
+                    target_faces=int(ms_cfg.get("web_glb_target_faces", 200000)),
+                    tex_size=int(ms_cfg.get("web_glb_texture_size", 4096)),
+                    bake_ao=bool(ms_cfg.get("web_glb_bake_ao", True)),
+                    roughness=0.90 if rough is None else float(rough),
+                    specular_ior=0.12 if spec is None else float(spec),
+                    bake_normal=bool(ms_cfg.get("web_glb_bake_normal", True)),
+                    normal_size=int(ms_cfg.get("web_glb_normal_size", 0) or 0),
+                    logger=logger,
+                )
+            else:
+                tex_metrics["web_glb_info"] = _metashape_web_glb()
+            tex_metrics["out_glb_path"] = str(final_glb_path) if final_glb_path.exists() else None
 
     else:
         # Shared-UV projection per pose + multi-pose UV blending
@@ -1741,6 +1786,18 @@ def run_multiface_pipeline(
                     ]
                     if pr["eroded_masks_dir"]:
                         s_args.extend(["--eroded-masks-dir", str(pr["eroded_masks_dir"])])
+                    if bool(mf_cfg.get("thin_even_shading", False)):
+                        from core.photo_shading import even_photo_shading
+
+                        even = even_photo_shading(
+                            stl_pts, pr["cameras_json"], np.load(str(pr["T_ms_to_stl_path"])),
+                            thin_axis if thin_axis is not None else detect_thin_normal_axis(stl_pts),
+                            json.loads(_thin_sharp_json[pid].read_text(encoding="utf-8"))["kept"],
+                            pr["work_dir"] / "even_photos", logger=logger,
+                        )
+                        even_json = pr["work_dir"] / "even_photos.json"
+                        even_json.write_text(json.dumps(even["photo_paths"], indent=2), encoding="utf-8")
+                        s_args.extend(["--photo-paths-json", str(even_json)])
                     logger.info("Sharp texture pass (%s)...", pid)
                     _run_metashape_script(
                         metashape_exe=metashape_exe,
@@ -1886,6 +1943,15 @@ def run_multiface_pipeline(
             out_obj_path=final_obj_path,
         )
 
+        openwork_info = None
+        if artifact_type == "soft-deformable" and bool(mf_cfg.get("soft_flip_bend", False)) and len(final_tex_paths) == 1:
+            from core.openwork_clean import clean_openwork_texture
+
+            try:
+                openwork_info = clean_openwork_texture(final_obj_path, final_tex_paths[0], logger=logger)
+            except Exception as exc:
+                logger.warning("Openwork clean-up skipped: %s", exc)
+
         web_glb_info = None
         if bool(ms_cfg.get("export_glb", True)):
             from core.system_info import find_blender_info
@@ -1904,24 +1970,7 @@ def run_multiface_pipeline(
                     logger=logger,
                 )
             else:
-                glb_m_out = work_dir / "web_glb_metrics.json"
-                _run_metashape_script(
-                    metashape_exe=metashape_exe,
-                    script_path=MS_SCRIPTS_DIR / "ms_multiface_texture.py",
-                    script_args=[
-                        "--mode", "export-web-glb-from-obj",
-                        "--project", str(work_dir / "web_glb_export.psx"),
-                        "--stl", str(final_obj_path),
-                        "--out-glb", str(final_glb_path),
-                        "--metrics-out", str(glb_m_out),
-                        "--web-glb-faces", str(ms_cfg.get("web_glb_target_faces", 200000)),
-                        "--web-glb-tex-size", str(ms_cfg.get("web_glb_texture_size", 4096)),
-                    ]
-                    + (["--no-web-glb-ao"] if not bool(ms_cfg.get("web_glb_bake_ao", True)) else []),
-                    timeout_seconds=ms_timeout,
-                    logger=logger,
-                )
-                web_glb_info = json.loads(glb_m_out.read_text(encoding="utf-8")).get("web_glb_info")
+                web_glb_info = _metashape_web_glb()
 
         tex_metrics = {
             "artifact_type": artifact_type,
@@ -1929,6 +1978,7 @@ def run_multiface_pipeline(
             "out_glb_path": str(final_glb_path) if final_glb_path.exists() else None,
             "mtl_path": str(mtl_path),
             "texture_files": [str(p) for p in final_tex_paths],
+            "openwork_clean": openwork_info,
             "uv_blend_reports": blend_reports,
             "thin_silhouette_warp": thin_warp_reports,
             "thin_pattern_sync": thin_sync_report,
@@ -1939,11 +1989,8 @@ def run_multiface_pipeline(
 
     view_obj_info = None
     if final_glb_path.exists():
-        patch_glb_double_sided(final_glb_path)
-        if thin_upright_wanted(config, artifact_type):
-            stand_thin_glb_upright(final_glb_path, logger=logger, **thin_upright_opts(config))
         try:
-            view_obj_info = export_viewer_obj_from_glb(final_glb_path, logger=logger)
+            view_obj_info = finalize_view_outputs(final_glb_path, config, artifact_type, logger=logger)
             tex_metrics["view_obj_info"] = view_obj_info
         except Exception as exc:
             logger.warning("Failed to export 360-deg viewer OBJ from GLB: %s", exc)

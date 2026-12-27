@@ -5,6 +5,7 @@ import numpy as np
 
 from core.obj_view_export import (
     export_viewer_obj_from_glb,
+    sheet_edge_skew_deg,
     stand_thin_glb_upright,
     thin_upright_opts,
     thin_upright_wanted,
@@ -157,6 +158,37 @@ def test_upright_follows_texture_content(tmp_path):
 
 
 def test_upright_opts():
-    assert thin_upright_opts({}) == {"up": "auto", "turn_deg": 0}
-    assert thin_upright_opts({"metashape": {"web_glb_up": "Portrait", "web_glb_turn_deg": -90}}) == {"up": "portrait", "turn_deg": 270}
+    assert thin_upright_opts({}) == {"up": "auto", "turn_deg": 0, "deskew": True}
+    assert thin_upright_opts({"metashape": {"web_glb_up": "Portrait", "web_glb_turn_deg": -90}}) == {"up": "portrait", "turn_deg": 270, "deskew": True}
     assert thin_upright_opts({"metashape": {"web_glb_up": "bogus"}})["up"] == "auto"
+    assert thin_upright_opts({"metashape": {"web_glb_deskew": False, "web_glb_turn_deg": "auto"}}) == {"up": "auto", "turn_deg": 0, "deskew": False}
+
+
+def _sheet_xy(deg, w=400.0, h=360.0, wave=4.0):
+    # Wavy-edged cloth, denser on one corner (this is what drags PCA off the edges), turned CCW by `deg`
+    u, v = np.meshgrid(np.linspace(0, 1, 161) ** 1.4, np.linspace(0, 1, 141) ** 1.3)
+    x = (u.ravel() - 0.5) * (w + wave * np.sin(9 * v.ravel()))
+    y = (v.ravel() - 0.5) * (h + wave * np.sin(11 * u.ravel()))
+    a = np.radians(deg)
+    return np.column_stack([x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a)])
+
+
+def test_edge_skew_measures_rectangles_only():
+    for deg in (-30.0, -4.0, 0.0, 0.7, 5.0, 40.0):
+        assert abs(sheet_edge_skew_deg(_sheet_xy(deg)) - deg) < 0.4
+    a = np.linspace(0, 2 * np.pi, 400)
+    r = np.sqrt(np.linspace(0, 1, 30))[:, None]
+    disc = np.column_stack([(r * np.cos(a)).ravel(), (r * np.sin(a)).ravel()])
+    assert sheet_edge_skew_deg(disc) is None
+
+
+def test_deskew_squares_sheet_and_keeps_turn(tmp_path):
+    xy = _sheet_xy(6.0, wave=0.0)
+    V = np.column_stack([xy[:, 0], np.where(np.arange(len(xy)) % 2, 0.2, -0.2), -xy[:, 1]])
+    p = tmp_path / "cloth.glb"
+    _write_glb(p, V, [[0, 1, 2]])
+    info = stand_thin_glb_upright(p, deskew=True)
+    assert abs(info["width_m"] - 0.400) < 1e-3 and abs(info["height_m"] - 0.360) < 1e-3
+    assert stand_thin_glb_upright(p, deskew=True)["applied"] is False  # idempotent
+    info = stand_thin_glb_upright(p, deskew=True, turn_deg=90)
+    assert abs(info["width_m"] - 0.360) < 1e-3 and abs(info["height_m"] - 0.400) < 1e-3

@@ -122,14 +122,73 @@ _UP_MODES = ("auto", "texture", "portrait", "landscape")
 
 
 def thin_upright_opts(config: dict[str, Any] | None) -> dict[str, Any]:
-    """`metashape.web_glb_up` (auto|texture|portrait|landscape) + `metashape.web_glb_turn_deg` (0/90/180/270)."""
+    """`metashape.web_glb_up` (auto|texture|portrait|landscape) + `metashape.web_glb_turn_deg` (auto = 0 here, judged by
+    `core.view_orient`; or 0/90/180/270) + `metashape.web_glb_deskew` (square to the edges)."""
     ms = (config or {}).get("metashape", {}) or {}
     up = str(ms.get("web_glb_up", "auto") or "auto").strip().lower()
     try:
         turn = int(round(float(ms.get("web_glb_turn_deg", 0) or 0) / 90.0)) * 90 % 360
     except (TypeError, ValueError):
         turn = 0
-    return {"up": up if up in _UP_MODES else "auto", "turn_deg": turn}
+    opts: dict[str, Any] = {"up": up if up in _UP_MODES else "auto", "turn_deg": turn}
+    opts["deskew"] = bool(ms.get("web_glb_deskew", True))
+    return opts
+
+
+def sheet_edge_skew_deg(xy: np.ndarray, max_spread_deg: float = 8.0, max_wave: float = 0.03) -> float | None:
+    """In-plane skew (deg, counter-clockwise, -45..45) of a roughly rectangular sheet, from its four edges.
+
+    PCA axes are unstable for a near-square cloth (they drift off the edges by several degrees). Here the
+    minimum-area rectangle gives the start and a robust line through each edge's middle 80 % refines it;
+    the result is the mean of the four. None when the outline is not a rectangle (edges disagree by more
+    than `max_spread_deg`, or wave by more than `max_wave` of the sheet size): fan, round or torn pieces.
+    """
+    from scipy.spatial import ConvexHull
+
+    def rot(p: np.ndarray, deg: float) -> np.ndarray:
+        a = np.radians(deg)
+        return p @ np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])  # counter-clockwise by deg
+
+    P = np.asarray(xy, np.float64)
+    if len(P) < 4 or np.ptp(P, axis=0).min() <= 0:
+        return None
+    hull = P[ConvexHull(P).vertices]
+    d = np.roll(hull, -1, axis=0) - hull
+    cand = np.degrees(np.arctan2(d[:, 1], d[:, 0]))
+    cand = (cand + 45.0) % 90.0 - 45.0
+    skew = float(min(cand, key=lambda a: float(np.prod(np.ptp(rot(hull, -a), axis=0)))))
+    n_bins = 60
+    for _ in range(4):
+        Q = rot(P, -skew)
+        lo, size = Q.min(0), np.ptp(Q, axis=0)
+        angles = []
+        for along in (0, 1):
+            other = 1 - along
+            f = (Q[:, along] - lo[along]) / size[along]
+            keep = (f > 0.1) & (f < 0.9)
+            b = ((f[keep] - 0.1) / 0.8 * n_bins).astype(int).clip(0, n_bins - 1)
+            for sign in (1.0, -1.0):
+                e = np.full(n_bins, -np.inf)
+                np.maximum.at(e, b, sign * Q[keep, other])
+                ok = np.isfinite(e)
+                if ok.sum() < n_bins // 2:
+                    return None
+                x = (np.flatnonzero(ok) + 0.5) / n_bins * 0.8 * size[along]
+                y = sign * e[ok]
+                i, j = np.triu_indices(len(x), 5)
+                slope = float(np.median((y[j] - y[i]) / (x[j] - x[i])))
+                res = y - slope * x
+                if float(np.std(res)) > max_wave * float(size.max()):
+                    return None
+                a = np.degrees(np.arctan(slope))
+                angles.append(a if along == 0 else -a)
+        if max(angles) - min(angles) > max_spread_deg:
+            return None
+        step = float(np.mean(angles))
+        skew += step
+        if abs(step) < 0.01:
+            break
+    return (skew + 45.0) % 90.0 - 45.0
 
 
 def _read_indices(gltf: dict[str, Any], blob: bytes | bytearray, acc_idx: int) -> np.ndarray | None:
@@ -190,7 +249,7 @@ def _texture_up_dir(gltf: dict[str, Any], blob: bytearray, prims: list[dict[str,
 
 def stand_thin_glb_upright(glb_path: Path, max_thin_ratio: float = 0.2,
                            logger: logging.Logger | None = None, up: str = "auto",
-                           turn_deg: int = 0, force: bool = False) -> dict[str, Any]:
+                           turn_deg: int = 0, force: bool = False, deskew: bool = False) -> dict[str, Any]:
     """Stand a flat thin artifact (card, cloth, document) upright in a Y-up GLB.
 
     Y-up viewers (Windows 3D Viewer, most web viewers) only orbit freely around the vertical axis and
@@ -205,6 +264,7 @@ def stand_thin_glb_upright(glb_path: Path, max_thin_ratio: float = 0.2,
       * "portrait" / "landscape" - long side vertical / horizontal (sign from the texture when known).
       * "auto" - "texture" when the UV layout gives a clear direction, else "landscape".
     `turn_deg` (0/90/180/270) then turns the sheet clockwise as seen from the front, as a manual fix.
+    `deskew` squares the sheet to its four edges instead of its PCA axes (see `sheet_edge_skew_deg`).
 
     The rotation is BAKED into POSITION / NORMAL / TANGENT data (not a node rotation): Windows 3D Viewer
     mis-applies node rotations. UVs and textures are untouched. Idempotent for the same options; an
@@ -230,7 +290,8 @@ def stand_thin_glb_upright(glb_path: Path, max_thin_ratio: float = 0.2,
         node.pop("rotation", None)  # older version stored a node rotation: undo, then bake
         node.pop("translation", None)
     elif extras.get("stl_tex_upright"):
-        if not force and extras.get("stl_tex_up") == up and int(extras.get("stl_tex_turn", 0)) == turn:
+        if not force and extras.get("stl_tex_up") == up and int(extras.get("stl_tex_turn", 0)) == turn \
+                and bool(extras.get("stl_tex_deskew", False)) == bool(deskew):
             return {"applied": False, "reason": "already upright"}
         standing = True  # baked earlier (front faces +Z): re-orient in place
     elif "matrix" in node or "rotation" in node:
@@ -272,47 +333,79 @@ def stand_thin_glb_upright(glb_path: Path, max_thin_ratio: float = 0.2,
         up_ax = long_ax if mode == "portrait" else short_ax
         if tex_up is not None and float(up_ax @ tex_up) < 0:
             up_ax = -up_ax
+    skew = sheet_edge_skew_deg(np.column_stack([V @ np.cross(up_ax, n_ax), V @ up_ax])) if deskew else None
+    if skew is not None:
+        a = np.radians(skew)
+        up_ax = np.cos(a) * up_ax - np.sin(a) * np.cross(up_ax, n_ax)
     for _ in range(turn // 90):
         up_ax = np.cross(n_ax, up_ax)  # world-up = content-left -> sheet appears turned 90 deg clockwise
     right_ax = np.cross(up_ax, n_ax)
     R = np.vstack([right_ax, up_ax, n_ax])  # rows: new X, Y, Z in old coords (det +1)
-    P = V @ R.T
-    lo, hi = P.min(0), P.max(0)
-    t = np.array([-0.5 * (lo[0] + hi[0]), -lo[1], -0.5 * (lo[2] + hi[2])])  # centred, on the floor
-    seen: set[int] = set()
+    bake = bake_glb_rotation(glb_path, R, {"stl_tex_upright": True, "stl_tex_up": up, "stl_tex_turn": turn,
+                                           "stl_tex_deskew": bool(deskew)})
+    info = {"applied": True, "up": mode, "turn_deg": turn, "texture_coherence": round(coherence, 3),
+            "skew_fixed_deg": None if skew is None else round(skew, 2), **bake}
+    if logger:
+        logger.info("[WebGLB] Thin artifact stood upright (baked into vertices) for 360-deg turntable viewing: %s", info)
+    info["R"] = R.tolist()
+    return info
+
+
+def bake_glb_rotation(glb_path: Path, R: np.ndarray, extras: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Turn a one-mesh GLB by `R` (rows = new x, y, z), centred with its lowest point on the floor.
+
+    Baked into POSITION / NORMAL / TANGENT, together with any node rotation (Windows 3D Viewer
+    mis-applies those). UVs and textures are untouched.
+    """
+    glb_path = Path(glb_path)
+    raw = glb_path.read_bytes()
+    c0_len, c0_type = struct.unpack_from("<II", raw, 12)
+    gltf = json.loads(raw[20 : 20 + c0_len].decode("utf-8"))
+    node = next(n for n in gltf["nodes"] if n.get("mesh") == 0)
+    if "matrix" in node or len(gltf["meshes"]) != 1:
+        raise ValueError("expects one mesh node without a matrix")
+    R = np.asarray(R, np.float64)
+    if "rotation" in node:
+        from scipy.spatial.transform import Rotation
+
+        R = R @ Rotation.from_quat(np.asarray(node.pop("rotation"), np.float64)).as_matrix()
+    node.pop("translation", None)
+    bin_start = 20 + c0_len
+    c1_len, c1_type = struct.unpack_from("<II", raw, bin_start)
+    blob = bytearray(raw[bin_start + 8 : bin_start + 8 + c1_len])
+    prims = gltf["meshes"][0]["primitives"]
+    views = {}
     for prim in prims:
-        attrs = prim["attributes"]
         for key in ("POSITION", "NORMAL", "TANGENT"):
-            if key not in attrs or int(attrs[key]) in seen:
-                continue
-            seen.add(int(attrs[key]))
-            view = _accessor_view(gltf, blob, int(attrs[key]))
-            if view is None:
-                continue
-            xyz = view[:, :3].astype(np.float64) @ R.T
-            if key == "POSITION":
-                xyz += t
-                acc = gltf["accessors"][int(attrs[key])]
-                acc["min"] = [float(x) for x in xyz.min(0)]
-                acc["max"] = [float(x) for x in xyz.max(0)]
-            view[:, :3] = xyz.astype(np.float32)
-    node.setdefault("extras", {}).update({"stl_tex_upright": True, "stl_tex_up": up, "stl_tex_turn": turn})
+            if key in prim["attributes"]:
+                acc = int(prim["attributes"][key])
+                view = _accessor_view(gltf, blob, acc)
+                if view is None:
+                    raise ValueError(f"unsupported {key} layout")
+                views[acc] = (key, view)
+    turned = {a: v[:, :3].astype(np.float64) @ R.T for a, (_k, v) in views.items()}
+    pos = [turned[a] for a, (k, _v) in views.items() if k == "POSITION"]
+    lo, hi = np.min([p.min(0) for p in pos], axis=0), np.max([p.max(0) for p in pos], axis=0)
+    t = np.array([-0.5 * (lo[0] + hi[0]), -lo[1], -0.5 * (lo[2] + hi[2])])  # centred, on the floor
+    for a, (key, view) in views.items():
+        xyz = turned[a]
+        if key == "POSITION":
+            xyz = xyz + t
+            gltf["accessors"][a]["min"] = [float(x) for x in xyz.min(0)]
+            gltf["accessors"][a]["max"] = [float(x) for x in xyz.max(0)]
+        view[:, :3] = xyz.astype(np.float32)
+    if extras:
+        node.setdefault("extras", {}).update(extras)
     new_json = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
     while len(new_json) % 4 != 0:
         new_json += b" "
     magic, ver, _ = struct.unpack_from("<III", raw, 0)
-    tail = raw[bin_start + 8 + c1_len :]
-    out = (
-        struct.pack("<II", len(new_json), struct.unpack_from("<II", raw, 12)[1]) + new_json
-        + struct.pack("<II", c1_len, c1_type) + bytes(blob) + tail
-    )
+    out = (struct.pack("<II", len(new_json), c0_type) + new_json
+           + struct.pack("<II", c1_len, c1_type) + bytes(blob) + raw[bin_start + 8 + c1_len :])
     glb_path.write_bytes(struct.pack("<III", magic, ver, 12 + len(out)) + out)
     s = float(np.mean(node.get("scale", [1.0, 1.0, 1.0])))
-    info = {"applied": True, "up": mode, "turn_deg": turn, "texture_coherence": round(coherence, 3),
-            "height_m": round(float(hi[1] - lo[1]) * s, 4), "width_m": round(float(hi[0] - lo[0]) * s, 4)}
-    if logger:
-        logger.info("[WebGLB] Thin artifact stood upright (baked into vertices) for 360-deg turntable viewing: %s", info)
-    return info
+    return {"height_m": round(float(hi[1] - lo[1]) * s, 4), "width_m": round(float(hi[0] - lo[0]) * s, 4)}
+
 
 def fix_master_obj_header_and_mtl(obj_path: Path, logger: logging.Logger | None = None) -> bool:
     """Stream-fix an existing Master OBJ/MTL so `o` + `usemtl` precede `f ` and `.mtl` has Ks/Ns.
@@ -588,29 +681,3 @@ def export_viewer_obj_from_glb(
             coord_label,
         )
     return info
-
-
-def _cli(argv: list[str] | None = None) -> int:
-    """python -m core.obj_view_export <file.glb> [--up auto|texture|portrait|landscape] [--turn 0|90|180|270]
-
-    Re-orients a thin artifact's GLB (stands it upright / changes which edge is on top) and rewrites
-    its *_view.obj next to it.
-    """
-    import argparse
-
-    ap = argparse.ArgumentParser(prog="python -m core.obj_view_export")
-    ap.add_argument("glb", type=Path)
-    ap.add_argument("--up", default="auto", choices=list(_UP_MODES))
-    ap.add_argument("--turn", type=int, default=0, help="extra clockwise turn seen from the front (90 steps)")
-    args = ap.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    log = logging.getLogger("upright")
-    info = stand_thin_glb_upright(args.glb, logger=log, up=args.up, turn_deg=args.turn)
-    print(json.dumps(info))
-    if info.get("applied"):
-        export_viewer_obj_from_glb(args.glb, logger=log)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(_cli())

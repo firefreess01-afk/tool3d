@@ -144,3 +144,31 @@ def test_votes_tell_the_two_sides_of_a_thin_wall_apart():
     sup, con, moved, _ = vote(p, n, views, size)
     assert sup.tolist() == [3, 3, 0] and con.tolist() == [0, 0, 3]
     assert abs(moved[0, 2] - 0.4) < 0.03  # pulled onto the measured surface, not to the far side
+
+
+def test_dark_dots_on_a_white_table():
+    from core.align_masks import detect_dots
+
+    rgb = np.full((300, 400, 3), 225, np.uint8)
+    yy, xx = np.mgrid[:300, :400]
+    for x, y in ((60, 60), (200, 40), (330, 90), (80, 240), (320, 240)):
+        r = np.hypot(xx - x, yy - y)
+        rgb[(r < 6) & (r > 2)] = 40
+    obj = np.zeros((300, 400), bool)
+    obj[120:190, 100:300] = True
+    rgb[obj] = 50
+    assert detect_dots(rgb, obj, dark=True)[1] == 5
+    assert detect_dots(rgb, obj, dark=False)[1] == 0
+
+
+def test_white_gaps_in_weave_become_shadow():
+    from core.texture_retouch import darken_white_gaps
+
+    rng = np.random.default_rng(0)
+    a = np.clip(np.array([115, 78, 48]) + rng.normal(0, 6, (400, 400, 1)), 0, 255).astype(np.uint8)
+    a[:, 300:340] = (190, 150, 85)  # pale yellow strip: stays
+    b = a.copy()
+    b[100:130, 100:130] = (165, 168, 160)
+    out, _ = darken_white_gaps(b)
+    assert out[110:120, 110:120].mean() < 50
+    assert np.abs(out[250:].astype(int) - b[250:]).max() == 0

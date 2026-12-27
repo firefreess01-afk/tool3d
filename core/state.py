@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from core import quality_gate
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -160,6 +162,7 @@ class PipelineState:
             completed.append(stage_name)
         self.data["status"] = f"completed:{stage_name}"
         self.save()
+        quality_gate.after_stage(stage_name, metrics)  # may raise QualityStop (only when the gate is armed)
 
     def mark_stage_failed(self, stage_name: str, error_msg: str) -> None:
         stages = self.data.setdefault("stages", {})

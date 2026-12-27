@@ -680,11 +680,10 @@ def run_pipeline(
             # Patch GLB doubleSided=True + derive lightweight Y-Up 360-deg viewer OBJ
             glb_out = tex_metrics.get("out_glb_path")
             if glb_out and Path(glb_out).is_file():
-                from core.obj_view_export import export_viewer_obj_from_glb, patch_glb_double_sided
+                from core.view_orient import finalize_view_outputs
 
-                patch_glb_double_sided(Path(glb_out))
                 try:
-                    tex_metrics["view_obj_info"] = export_viewer_obj_from_glb(Path(glb_out), logger=logger)
+                    tex_metrics["view_obj_info"] = finalize_view_outputs(Path(glb_out), config, "rigid", logger=logger)
                 except Exception as exc:
                     logger.warning("Failed to export 360-deg viewer OBJ from GLB: %s", exc)
 

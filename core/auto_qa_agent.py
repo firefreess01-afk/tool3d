@@ -441,6 +441,10 @@ def _encode_image_for_vlm(img_path: Path, max_side: int = 1600, jpeg_quality: in
         return "image/jpeg", b64
 
 
+def encode_jpeg_bytes(data: bytes) -> tuple[str, str]:
+    return "image/jpeg", base64.b64encode(data).decode("ascii")
+
+
 def _norm_token(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
@@ -772,6 +776,7 @@ def collect_artifact_qa_context(output_dir: Path) -> dict[str, Any]:
             if p.name.lower().startswith(("qa_strict_lit", "qa_6view", "qa_", "compare_"))
             and "clay" not in p.name.lower()
             and "ref_photos" not in p.name.lower()
+            and "goc_nhin" not in p.name.lower()  # first-view preview (core.view_orient), not QA evidence
         ],
         key=lambda p: (
             0 if "qa_strict_lit" in p.name.lower() else 1 if "qa_6view" in p.name.lower() else 2,
@@ -1163,6 +1168,26 @@ def call_vision_reviewer(
     if not encoded_images:
         raise RuntimeError("Không tìm thấy ảnh QA (.png) nào để gửi tới Vision Reviewer.")
 
+    raw_text, model_used, usage = ask_vision_text(cfg, sys_prompt, user_prompt, encoded_images, _gemini_response_schema())
+    parsed = _extract_json_object(raw_text)
+    verdict = _normalize_review_result(parsed, cfg, context=context)
+    verdict["provider"] = cfg.provider
+    verdict["model"] = model_used
+    verdict["elapsed_sec"] = round(time.perf_counter() - t0, 2)
+    verdict["usage"] = usage
+    verdict["images_reviewed"] = [str(p) for p in image_paths]
+    verdict["image_labels"] = labels
+    return verdict
+
+
+def ask_vision_text(
+    cfg: QAAgentConfig,
+    sys_prompt: str,
+    user_prompt: str,
+    encoded_images: list[tuple[str, str]],
+    schema: dict[str, Any],
+) -> tuple[str, str, dict[str, Any]]:
+    """One question with pictures to the configured provider: (answer text, model used, token usage)."""
     usage: dict[str, Any] = {}
     model_used = ""
 
@@ -1180,7 +1205,7 @@ def call_vision_reviewer(
             "generationConfig": {
                 "temperature": 0.1,
                 "responseMimeType": "application/json",
-                "responseSchema": _gemini_response_schema(),
+                "responseSchema": schema,
             },
         }
         try_models = [model_used]
@@ -1245,16 +1270,7 @@ def call_vision_reviewer(
 
     else:
         raise ValueError(f"Unsupported provider: {cfg.provider}")
-
-    parsed = _extract_json_object(raw_text)
-    verdict = _normalize_review_result(parsed, cfg, context=context)
-    verdict["provider"] = cfg.provider
-    verdict["model"] = model_used
-    verdict["elapsed_sec"] = round(time.perf_counter() - t0, 2)
-    verdict["usage"] = usage
-    verdict["images_reviewed"] = [str(p) for p in image_paths]
-    verdict["image_labels"] = labels
-    return verdict
+    return raw_text, model_used, usage
 
 
 def _prepare_evidence_images(

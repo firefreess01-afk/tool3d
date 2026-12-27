@@ -294,6 +294,66 @@ def neutralize_paint_tint(rgb: np.ndarray, region: np.ndarray, win: int = 81) ->
     return out
 
 
+# ---------------------------------------------------------------- white background in weave gaps
+def darken_white_gaps(rgb: np.ndarray, colour: tuple[int, int, int] = (40, 29, 21), win: int = 240) -> tuple[np.ndarray, np.ndarray]:
+    """Woven objects (181m-32): the scan closes the gaps between the strips, so the white studio seen
+    through them lands on the surface as pale blobs. Bamboo has little blue, the studio has much: around
+    each blue-rich blob the pale rim gets the colour of the weave nearby and the core becomes
+    shadow-coloured, as a gap looks. Returns (image, weight 0..1).
+    Only for warm-coloured weave, never for objects with grey/white paint."""
+    x = np.stack([ndimage.gaussian_filter(rgb[..., c].astype(np.float32), 2.5) for c in range(3)], -1)
+    f = 8  # weave colour nearby = low percentile per window, so dense blobs do not lift it
+    small = x[f // 2 :: f, f // 2 :: f]
+    base = np.stack([ndimage.gaussian_filter(ndimage.percentile_filter(small[..., c], 35, size=win // f), 4) for c in range(3)], -1)
+    base = np.stack([np.asarray(Image.fromarray(base[..., c]).resize(rgb.shape[1::-1], Image.Resampling.BILINEAR)) for c in range(3)], -1)
+    pale = x[..., 2] / np.maximum(x[..., 0], 1.0)
+    extra = (x[..., 2] - base[..., 2]) * np.clip((pale - 0.60) / 0.15, 0, 1)
+    core = ndimage.binary_opening(extra > 19, iterations=5)  # thin glints on the strips stay
+    near = ndimage.gaussian_filter(ndimage.binary_dilation(core, iterations=22).astype(np.float32), 5)
+    w = np.clip((extra - 7) / 13, 0, 1) * near
+    d = np.clip((extra - 18) / 32, 0, 1)[..., None]
+    fill = base * (1 - d) + np.array(colour, np.float32) * d
+    out = rgb * (1 - w[..., None]) + fill * w[..., None]
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8), w
+
+
+def shade_empty_gaps(rgb: np.ndarray, colour: tuple[int, int, int] = (40, 29, 21), fade_px: int = 7) -> tuple[np.ndarray, np.ndarray]:
+    """Gaps where every photo saw only the studio stay unpainted (pure black, ragged edge). Give them the same
+    shadow colour as the other gaps, fading in from the weave around them. Returns (image, filled mask)."""
+    empty = ndimage.binary_dilation(ndimage.binary_opening(rgb.max(-1) == 0, iterations=1), iterations=3)
+    out = rgb.copy()
+    lab, n = ndimage.label(empty)
+    pad = 24
+    for i, sl in enumerate(ndimage.find_objects(lab), 1):
+        w = tuple(slice(max(s.start - pad, 0), s.stop + pad) for s in sl)
+        hole, known = lab[w] == i, ~empty[w]
+        if not known.any():
+            continue
+        dist, (yy, xx) = ndimage.distance_transform_edt(~known, return_indices=True)
+        rim = rgb[w][yy, xx].astype(np.float32)
+        rim = np.stack([ndimage.gaussian_filter(rim[..., c], 3) for c in range(3)], -1)
+        d = np.clip(dist / fade_px, 0, 1)[..., None]
+        out[w][hole] = np.clip(rim * (1 - d) + np.array(colour, np.float32) * d + 0.5, 0, 255).astype(np.uint8)[hole]
+    return out, empty
+
+
+def darken_gaps_obj(obj_path: Path, log=print, fresh: bool = False) -> dict[str, Any]:
+    """`darken_white_gaps` on every page of a textured OBJ; originals kept as `.pre_retouch_bak`.
+    `fresh`: the pages were just baked, so a backup from an earlier bake is out of date."""
+    info = {}
+    for tex in obj_pages(obj_path):
+        bak = tex.with_name(tex.name + ".pre_retouch_bak")
+        if fresh or not bak.is_file():
+            shutil.copy2(tex, bak)
+        with Image.open(bak) as im:
+            out, w = darken_white_gaps(np.asarray(im.convert("RGB")))
+        out, empty = shade_empty_gaps(out)
+        Image.fromarray(out).save(tex)
+        info[tex.name] = round(100 * float(((w > 0.5) | empty).mean()), 3)
+        log(f"[retouch] {tex.name}: white gaps on {info[tex.name]} % of the page darkened")
+    return info
+
+
 # ---------------------------------------------------------------- driver
 def erase_marks(obj_path: Path, spec: dict[str, Any], mesh: tuple | None = None, log=print) -> dict[str, Any]:
     obj_path = Path(obj_path)
@@ -350,8 +410,13 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("erase")
     e.add_argument("obj", type=Path)
     e.add_argument("spec", type=Path)
+    g = sub.add_parser("gaps", help="woven objects: pale studio background seen through the weave -> shadow colour")
+    g.add_argument("obj", type=Path)
     a = ap.parse_args(argv)
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    if a.cmd == "gaps":
+        darken_gaps_obj(a.obj)
+        return 0
     erase_marks(a.obj, json.loads(a.spec.read_text(encoding="utf-8")))
     return 0
 

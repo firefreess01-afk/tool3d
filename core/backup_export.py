@@ -36,6 +36,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from core.backup_final import FINAL_PRESET, final_rank, plan_final, psx_missing_photos, read_final_versions
+from core.source_pack import MANIFEST as SOURCE_MANIFEST
+from core.source_pack import link_manifest
+
 # ---------------------------------------------------------------------------
 # Presets
 # ---------------------------------------------------------------------------
@@ -68,12 +72,13 @@ BACKUP_PRESETS: dict[str, dict[str, str]] = {
             "Vẫn tự động bỏ jpg/, input/, _agisoft_backup/, model/ và các file OBJ trung gian."
         ),
     },
-    "full_master": {
-        "id": "full_master",
-        "label": "Lưu trữ đầy đủ (Master OBJ 8K + Hậu kỳ + Agisoft .psx + Agent)",
+    "final_edit": {
+        "id": "final_edit",
+        "label": "Bản cuối, sửa được — kèm ảnh gốc (lưu trữ lâu dài)",
         "description": (
-            "Đủ toàn bộ file Master OBJ/MTL/PNG 8K gốc chuẩn STL + Blender Polish + Agisoft .psx + Agent resume. "
-            "Vẫn tự động lọc sạch jpg/, input/, _agisoft_backup/, model/ và file tạm trùng lặp."
+            "Đủ để sửa tiếp trên máy khác mà không cần gì thêm: file giao, Master 8K, dự án Agisoft .psx kèm ảnh chụp và mask "
+            "(tô lại texture được), Blender Polish, dữ liệu nguồn work/nguon + work/cach_dung*. Nặng nhất (khoảng 2-6 GB/món, phần lớn là ảnh). "
+            "Chỉ bỏ bản sao và file trung gian dựng lại được. Khôi phục: python -m core.source_pack --restore <file.zip>."
         ),
     },
     "deliver_only": {
@@ -167,9 +172,9 @@ _KEEP_WORK_PATTERNS = (
     "*.yml",
 )
 
-# Folder name parser: output_<artifact_id>_<engine>_r<rev>_<YYYYMMDD>
+# Folder name parser: output_<artifact_id>_<engine>_r<rev>_<YYYYMMDD> (p<rev> = trial run of the same artifact)
 _OUT_RE = re.compile(
-    r"^output_(?P<aid>.+?)_(?P<engine>metashape|realityscan|rs|ms)_r(?P<rev>\d+)(?:_(?P<date>\d{8}))?$",
+    r"^output_(?P<aid>.+?)_(?P<engine>metashape|realityscan|rs|ms)_[rp](?P<rev>\d+)(?:_(?P<date>\d{8}))?$",
     re.IGNORECASE,
 )
 _OUT_V_RE = re.compile(
@@ -267,8 +272,8 @@ def should_include_relpath(
     if preset == "deliver_only":
         return _is_deliver_only_file(rel_parts)
 
-    include_master_obj = preset in {"post_edit", "full_master"}
-    include_merged_psx = preset in {"review_edit", "full_master"}
+    include_master_obj = preset == "post_edit"
+    include_merged_psx = preset == "review_edit"
 
     # Top-level files
     if len(rel_parts) == 1:
@@ -345,6 +350,13 @@ def collect_project_files(
     preset: str = DEFAULT_BACKUP_PRESET,
 ) -> tuple[list[tuple[Path, str, int]], int, int]:
     """Walk `out_dir` once, returning (included_files[(abs_path, rel_posix, size)], total_raw_bytes, kept_bytes)."""
+    if preset == FINAL_PRESET:
+        plan = plan_final(out_dir)
+        files = [(out_dir / rel, rel, (out_dir / rel).stat().st_size) for rel in plan["stored"]]
+        kept = sum(sz for _, _, sz in files)
+        dropped = sum((out_dir / rel).stat().st_size for rel in plan["excluded"])
+        return sorted(files, key=lambda f: f[1]), kept + dropped + plan["size_linked"], kept
+
     included: list[tuple[Path, str, int]] = []
     raw_bytes = 0
     kept_bytes = 0
@@ -523,6 +535,7 @@ def discover_backup_projects(
     if preset not in BACKUP_PRESETS:
         preset = DEFAULT_BACKUP_PRESET
 
+    finals = read_final_versions(harness_root)
     raw_items: list[dict[str, Any]] = []
     for d in sorted(harness_root.iterdir()):
         if not d.is_dir() or not d.name.lower().startswith("output_"):
@@ -557,6 +570,7 @@ def discover_backup_projects(
                 except OSError:
                     pass
         latest_mtime = max(deliv_mtimes)
+        rank = final_rank(d.name, parsed["artifact_id"], finals)
 
         raw_items.append({
             "folder_name": d.name,
@@ -585,6 +599,8 @@ def discover_backup_projects(
                 "agisoft": has_psx,
                 "agent_resume": has_agent_work,
             },
+            "is_final": rank > 0,
+            "final_rank": rank,
             "is_latest": False,
             "version_count": 1,
         })
@@ -596,9 +612,10 @@ def discover_backup_projects(
         groups.setdefault(key, []).append(it)
 
     for key, vers in groups.items():
-        # Sort newest/best first: (has_glb or status==SUCCESS, date, rev, mtime)
+        # Version picked in BAN_CHOT.md first, then newest/best: (has_glb or status==SUCCESS, date, rev, mtime)
         vers.sort(
             key=lambda x: (
+                -x["final_rank"] if x["is_final"] else -10**6,
                 1 if (x["capabilities"]["glb"] or x["status"] == "SUCCESS") else 0,
                 x["date"],
                 x["rev"],
@@ -607,7 +624,7 @@ def discover_backup_projects(
             reverse=True,
         )
         for idx, v in enumerate(vers):
-            v["is_latest"] = idx == 0
+            v["is_latest"] = idx == 0 or v["is_final"]  # every version kept in BAN_CHOT.md is selected
             v["version_count"] = len(vers)
             v["version_rank"] = idx + 1
 
@@ -673,7 +690,7 @@ def _build_manifest(
                 "Nếu file *_polish.blend cũ mở trên máy khác bị màu hồng (lưu đường dẫn tuyệt đối cũ), "
                 "trong Blender chọn File -> External Data -> Find Missing Files -> trỏ vào thư mục work/."
             ),
-            "agisoft_hand_edit": "Mở *.psx trong Metashape -> nếu hỏi đường dẫn ảnh, chọn Change Path trỏ về thư mục jpg gốc trong file3d.",
+            "agisoft_hand_edit": "Mở *.psx trong Metashape -> nếu hỏi đường dẫn ảnh, chọn Change Path trỏ về thư mục jpg cạnh file .psx (gói final_edit có sẵn ảnh), hoặc jpg gốc.",
             "agent_resume": "Chép thư mục này về gốc stl-tex-harness/ (cùng dữ liệu nguồn file3d) để Agent sửa tiếp không cần align lại ảnh.",
         },
         "files": [{"rel": rel, "bytes": sz} for _, rel, sz in included],
@@ -692,7 +709,7 @@ def _portable_reexport_bat_bytes(fp: Path, rel: str) -> bytes | None:
     art_id = name[: -len(suffix)] or "artifact"
     from core.blender_polish import render_portable_reexport_bat
 
-    return render_portable_reexport_bat(art_id).encode("utf-8")
+    return render_portable_reexport_bat(art_id).replace("\n", "\r\n").encode("utf-8")  # goto labels need CRLF
 
 
 def _same_file_stat(src: Path, dst: Path) -> bool:
@@ -720,6 +737,18 @@ def export_single_project(
     included, raw_bytes, kept_bytes = collect_project_files(out_dir, preset=preset)
     manifest = _build_manifest(out_dir, preset, mode, included, raw_bytes, kept_bytes)
     manifest_bytes = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
+    source_manifest: bytes | None = None
+    warning = ""
+    if preset == FINAL_PRESET:
+        source_manifest = json.dumps(
+            link_manifest(out_dir.resolve(), plan_final(out_dir)), ensure_ascii=False, indent=1
+        ).encode("utf-8")
+        missing = psx_missing_photos(out_dir)
+        if missing:
+            warning = (
+                f"Project Metashape dùng {len(missing)} ảnh nằm ngoài thư mục output nên gói không có ảnh đó. "
+                f"Chạy: python -m core.agisoft_export {out_dir.name} rồi sao lưu lại."
+            )
 
     copied_files = 0
     skipped_files = 0
@@ -754,6 +783,7 @@ def export_single_project(
                         "dest_path": str(zip_path),
                         "mode": mode,
                         "preset": preset,
+                        "warning": warning,
                         "status": "skipped_up_to_date",
                         "copied_files": 0,
                         "skipped_files": skipped_files,
@@ -774,6 +804,8 @@ def export_single_project(
                     compress_type=zipfile.ZIP_DEFLATED,
                     compresslevel=1,
                 )
+                if source_manifest is not None:
+                    zf.writestr(f"{out_dir.name}/{SOURCE_MANIFEST}", source_manifest, compress_type=zipfile.ZIP_DEFLATED)
                 for fp, rel, sz in included:
                     if _is_cancelled():
                         cancelled = True
@@ -819,6 +851,7 @@ def export_single_project(
             "dest_path": str(zip_path),
             "mode": mode,
             "preset": preset,
+            "warning": warning,
             "status": "exported",
             "copied_files": copied_files,
             "skipped_files": skipped_files,
@@ -872,12 +905,15 @@ def export_single_project(
             progress_cb(sz, rel)
 
     (proj_dest / "BACKUP_MANIFEST.json").write_bytes(manifest_bytes)
+    if source_manifest is not None:
+        (proj_dest / SOURCE_MANIFEST).write_bytes(source_manifest)
 
     return {
         "folder_name": out_dir.name,
         "dest_path": str(proj_dest),
         "mode": mode,
         "preset": preset,
+        "warning": warning,
         "status": "skipped_up_to_date" if copied_files == 0 else "exported",
         "copied_files": copied_files,
         "skipped_files": skipped_files,
@@ -893,7 +929,7 @@ def run_backup_batch(
     preset: str = DEFAULT_BACKUP_PRESET,
     mode: str = "folder",
     selected_folders: list[str] | None = None,
-    latest_only: bool = True,
+    latest_only: bool = True,  # versions kept in BAN_CHOT.md, else the newest one
     on_update: Callable[[dict[str, Any]], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
@@ -1174,6 +1210,7 @@ def _cli(argv: list[str] | None = None) -> int:
     parser.add_argument("--dest", default="", help="Destination backup directory (Drive Desktop or staging dir).")
     parser.add_argument("--preset", choices=list(BACKUP_PRESETS.keys()), default=DEFAULT_BACKUP_PRESET)
     parser.add_argument("--mode", choices=["folder", "zip_store"], default="zip_store")
+    parser.add_argument("--only", nargs="*", default=None, help="Chỉ sao lưu các thư mục output này.")
     parser.add_argument("--all-versions", action="store_true", help="Include older versions instead of latest only.")
     parser.add_argument("--dry-run", action="store_true", help="Only print scan summary without copying.")
     parser.add_argument("--interactive", action="store_true", help="Interactive menu for 5.sao_luu_du_an.bat.")
@@ -1200,13 +1237,13 @@ def _cli(argv: list[str] | None = None) -> int:
         print("  [1] Hau ky san sang - Chuyen may lam tiep Blender & Panel [KHUYEN DUNG]")
         print("  [2] Cloud PC sieu gon - Nhe nhat (~5 GB, giu align Agent & Blender)")
         print("  [3] Kem san du an Agisoft .psx (mo sua ngay trong Metashape)")
-        print("  [4] Luu tru day du (Master OBJ 8K + Hau ky + Agisoft .psx + Agent)")
+        print("  [4] Ban cuoi, sua duoc - kem anh goc, Agisoft .psx, Blender (luu tru lau dai, 2-6 GB/mon)")
         print("  [5] Chi thanh pham Web & QA (sieu nhe ~20-60 MB/mon)")
         p_in = input("Nhap 1/2/3/4/5 (mac dinh 1): ").strip()
         preset = {
             "2": "cloud_edit",
             "3": "review_edit",
-            "4": "full_master",
+            "4": FINAL_PRESET,
             "5": "deliver_only",
         }.get(p_in, "post_edit")
 
@@ -1216,7 +1253,7 @@ def _cli(argv: list[str] | None = None) -> int:
         m_in = input("Nhap 1/2 (mac dinh 1): ").strip()
         mode = "folder" if m_in == "2" else "zip_store"
 
-        v_in = input("\nChi lay BAN MOI NHAT cua moi hien vat? [Y/n] (mac dinh Y): ").strip().lower()
+        v_in = input("\nChi lay BAN CHOT / moi nhat cua moi hien vat? [Y/n] (mac dinh Y): ").strip().lower()
         latest_only = v_in != "n"
 
         sugg = scan["suggested_dests"]
@@ -1249,6 +1286,9 @@ def _cli(argv: list[str] | None = None) -> int:
             f"{res['total_raw_gb']:.2f} GB -> {res['total_backup_gb']:.2f} GB trong {res['elapsed_sec']:.1f}s!"
         )
         print(f"Thu muc sao luu: {res['dest_dir']}")
+        for item in res["results"]:
+            if item.get("warning"):
+                print(f"[CAN XEM] {item['folder_name']}: {item['warning']}")
         print("=" * 72)
         if os.name == "nt":
             try:
@@ -1266,7 +1306,7 @@ def _cli(argv: list[str] | None = None) -> int:
     )
     if args.dry_run:
         for p in scan["projects"]:
-            tag = "LATEST" if p["is_latest"] else f"OLD-r{p['rev']}"
+            tag = "CHOT" if p["is_final"] else "LATEST" if p["is_latest"] else f"OLD-r{p['rev']}"
             print(f"  [{tag:6s}] {p['folder_name']:44s} {p['raw_mb']:7.1f} MB -> {p['backup_mb']:6.1f} MB ({p['file_count']} files) | {p['made_at_str']}")
         return 0
 
@@ -1276,12 +1316,16 @@ def _cli(argv: list[str] | None = None) -> int:
         dest_dir,
         preset=args.preset,
         mode=args.mode,
+        selected_folders=args.only,
         latest_only=not args.all_versions,
     )
     print(
         f"Exported {res['done_count']} projects ({res['total_raw_gb']} GB -> {res['total_backup_gb']} GB) "
         f"to {res['dest_dir']} in {res['elapsed_sec']}s"
     )
+    for item in res["results"]:
+        if item.get("warning"):
+            print(f"[CẦN XEM] {item['folder_name']}: {item['warning']}")
     return 0
 
 

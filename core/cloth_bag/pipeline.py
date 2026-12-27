@@ -10,7 +10,7 @@ import numpy as np
 
 from core.cloth_bag import base, body, match, merge, qa
 from core.engine_shared import export_web_pbr_glb_universal
-from core.obj_view_export import export_viewer_obj_from_glb, patch_glb_double_sided
+from core.view_orient import finalize_view_outputs
 from core.orchestrator import MS_SCRIPTS_DIR, _run_metashape_script
 from core.state import PipelineState, setup_logger, utc_now_iso
 from core.system_info import resolve_photogrammetry_engine
@@ -93,8 +93,7 @@ def run_cloth_bag_pipeline(
         info = export_web_pbr_glb_universal(obj, glb, config, target_faces=int(ms_cfg.get("web_glb_target_faces", 200000)),
                                             tex_size=int(ms_cfg.get("web_glb_texture_size", 4096)),
                                             bake_ao=bool(ms_cfg.get("web_glb_bake_ao", True)), logger=logger)
-        patch_glb_double_sided(glb)
-        return {"web_glb_info": info, "view_obj_info": export_viewer_obj_from_glb(glb, logger=logger)}
+        return {"web_glb_info": info, "view_obj_info": finalize_view_outputs(glb, config, "photo-only-soft", logger=logger)}
 
     m: dict[str, Any] = {}
     m["align"] = stage("stage1_align_and_mesh", [project, work / "cams.json", work / "pc_pose_2.ply"],

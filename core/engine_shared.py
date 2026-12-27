@@ -181,6 +181,7 @@ def export_web_pbr_glb_universal(
     `gltf_y_up=True` + `0.001` scale, so `patch_glb_double_sided()` and
     `export_viewer_obj_from_glb()` work identically with zero drift.
     """
+    from core.artifact_folder import version_dir
     from core.system_info import find_blender_info
 
     project_root = Path(__file__).resolve().parent.parent
@@ -188,7 +189,7 @@ def export_web_pbr_glb_universal(
     blender_exe, _ = find_blender_info(config)
 
     if blender_exe is not None and blender_exe.is_file() and blender_script.is_file():
-        metrics_path = out_glb_path.parent / "work" / f"{out_glb_path.stem}_web_glb_metrics.json"
+        metrics_path = version_dir(out_glb_path.parent) / "work" / f"{out_glb_path.stem}_web_glb_metrics.json"
         metrics_path.parent.mkdir(parents=True, exist_ok=True)
         cmd = [
             str(blender_exe),

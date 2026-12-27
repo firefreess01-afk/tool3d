@@ -29,11 +29,14 @@ import json
 import logging
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from core.artifact_folder import map_source_photos, source_root
 
 SUPPORTED_TYPES = ("rigid", "rigid-multiface", "thin-2sided", "soft-deformable", "photo-only-rigid")
 UNSUPPORTED_REASON = {
@@ -75,6 +78,19 @@ def _bad_cameras(camera_iou_json: Path) -> list[str]:
     if audited > 0 and len(bad) > 0.5 * audited and not data.get("allow_bulk_disable"):
         return []  # same guard as the texture step: an over-flagged audit must not empty a chunk
     return bad
+
+
+def relocate(path: str | Path, outputs_root: Path) -> Path:
+    """Path recorded by an older run -> where the file is now. Outputs store absolute paths; after the
+    harness folder is moved, the part from `output_...` on still holds under the new root."""
+    p = Path(path)
+    if p.is_file():
+        return p
+    for i, part in enumerate(p.parts):
+        if part.lower().startswith("output_"):
+            moved = Path(outputs_root).joinpath(*p.parts[i:])
+            return moved if moved.is_file() else p
+    return p
 
 
 def _source(label: str, pose_id: str, pose_dir: Path, t_path: Path, cam_iou: Path) -> dict[str, Any]:
@@ -130,7 +146,9 @@ def discover_export_sources(out_dir: Path, report: dict[str, Any]) -> dict[str, 
         res["reason"] = UNSUPPORTED_REASON.get(str(at), f"chế độ {at} chưa hỗ trợ xuất project Agisoft")
         return res
 
-    final_obj = Path(str((report.get("outputs") or {}).get("final_obj") or ""))
+    final_obj = relocate(str((report.get("outputs") or {}).get("final_obj") or ""), out_dir.parent)
+    if not final_obj.is_absolute():  # per-artifact folder: paths in report.json are relative to the version
+        final_obj = out_dir / final_obj
     if not final_obj.is_file():
         res["reason"] = f"không thấy OBJ thành phẩm: {final_obj}"
         return res
@@ -141,9 +159,9 @@ def discover_export_sources(out_dir: Path, report: dict[str, Any]) -> dict[str, 
         if at == "rigid":
             sources.append(_source("Hiện vật", "pose_1", work, work / "T_ms_to_stl.npy", work / "camera_iou.json"))
         elif at == "photo-only-rigid":
-            pose_dir = next((d for d in (work / "pose_joint", work / "pose_merged") if (d / "project.psx").is_file()), None)
+            pose_dir = next((d for d in (work / "pose_joint", work / "pose_merged", work / "pose_dots") if (d / "project.psx").is_file()), None)
             if pose_dir is None:
-                raise FileNotFoundError("thiếu work/pose_joint/project.psx (hoặc pose_merged)")
+                raise FileNotFoundError("thiếu work/pose_joint/project.psx (hoặc pose_merged, pose_dots)")
             sources.append(
                 _source("Tất cả tư thế", pose_dir.name, pose_dir, work / "T_ms_to_stl.npy", work / "camera_iou.json")
             )
@@ -206,10 +224,8 @@ def link_photos(sources: list[dict[str, Any]], jpg_dir: Path) -> tuple[dict[str,
             key = _norm(ph)
             if key in path_map:
                 continue
-            sp = Path(ph)
-            if not sp.is_file():
-                stats["missing"] += 1
-                continue
+            sp = relocate(ph, jpg_dir.parent.parent)
+            have_source = sp.is_file()
             name = sp.name
             if name.lower() in taken and taken[name.lower()] != key:
                 name = f"{src['pose_id']}_{sp.name}"
@@ -218,7 +234,12 @@ def link_photos(sources: list[dict[str, Any]], jpg_dir: Path) -> tuple[dict[str,
                     name = f"{src['pose_id']}_{n}_{sp.name}"
                     n += 1
             dst = jpg_dir / name
-            if dst.exists():
+            if not have_source:  # moved to another machine: the photo is already in jpg/, the original is not here
+                if not dst.is_file():
+                    stats["missing"] += 1
+                    continue
+                stats["reused"] += 1
+            elif dst.exists():
                 if _same_file(sp, dst):
                     stats["reused"] += 1
                 else:
@@ -350,8 +371,14 @@ def export_agisoft_project(
         if metashape_exe is None or not Path(metashape_exe).is_file():
             return {"exported": False, "reason": "không tìm thấy Metashape"}
 
-        path_map, link_stats = link_photos(found["sources"], out_dir / "jpg")
+        shared = source_root(out_dir)
+        if shared is not None:  # per-artifact folder: every version reads <artifact>/jpg
+            path_map, link_stats = map_source_photos(found["sources"], shared)
+        else:
+            path_map, link_stats = link_photos(found["sources"], out_dir / "jpg")
         manifest = build_manifest(out_dir, found, path_map, cfg)
+        if shared is not None:
+            manifest["jpg_dir"] = str((shared / "jpg").resolve())
         work = out_dir / "work"
         work.mkdir(parents=True, exist_ok=True)
         backup = backup_existing_project(Path(manifest["out_psx"]), work)
@@ -404,6 +431,8 @@ def _cli(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", type=Path, default=None, help="mặc định: <out_dir>/ui_run_config.yaml hoặc config.yaml")
     ap.add_argument("--dense", action="store_true", help="dựng thêm depth maps + point cloud")
     args = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     from core.state import load_config
 

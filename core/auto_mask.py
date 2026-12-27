@@ -128,15 +128,37 @@ BUNDLED_TOOL_DIR = HARNESS_ROOT / "tools" / "Batch_AI_Background_Remover_v4.0"  
 
 def tool_python(s: dict[str, Any]) -> tuple[Path | None, Path | None, str]:
     """(python.exe of the tool, tool dir, reason if unusable)."""
-    tool_dir = Path(str(s.get("tool_dir") or "")).expanduser()
-    if not (tool_dir / "core" / "processor.py").is_file() and (BUNDLED_TOOL_DIR / "core" / "processor.py").is_file():
-        tool_dir = BUNDLED_TOOL_DIR  # new machine: configured path absent, use the copy inside the harness
+    configured = str(s.get("tool_dir") or "").strip()
+    # A configured path that is wrong is an error, never a silent switch to the (older) copy inside the harness
+    tool_dir = Path(configured).expanduser() if configured else BUNDLED_TOOL_DIR
     if not (tool_dir / "core" / "processor.py").is_file():
         return None, None, f"không thấy tool mask tại '{tool_dir}' (auto_mask.tool_dir trong config.yaml)"
     py = Path(str(s.get("python") or "")) if s.get("python") else tool_dir / ".venv" / "Scripts" / "python.exe"
     if not py.is_file():
         return None, tool_dir, f"không thấy Python của tool mask '{py}' (chạy run.bat của tool 1 lần để tạo .venv)"
     return py, tool_dir, ""
+
+
+def tool_command(py: Path, tool_dir: Path) -> list[str]:
+    """The tool's own command file when it has one (its stable interface); older copies go through our runner."""
+    cli = tool_dir / "mask_cli.py"
+    if cli.is_file():
+        return [str(py), "-I", str(cli)]
+    return [str(py), "-I", str(RUNNER), "--tool-dir", str(tool_dir)]
+
+
+def tool_models(s: dict[str, Any], runner: Callable[..., subprocess.CompletedProcess] | None = None) -> list[str]:
+    """Models the tool says it can run unattended (`mask_cli.py --info`); [] for older copies or on any error."""
+    py, tool_dir, _ = tool_python(s)
+    if py is None or not (tool_dir / "mask_cli.py").is_file():
+        return []
+    cmd = [*tool_command(py, tool_dir), "--info"]
+    try:
+        proc = runner(cmd) if runner else subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, cwd=str(tool_dir))
+        return list(json.loads((proc.stdout or "").strip().splitlines()[-1]).get("models") or [])
+    except (OSError, ValueError, IndexError, AttributeError, subprocess.TimeoutExpired):
+        return []
 
 
 def generate_masks(
@@ -151,8 +173,7 @@ def generate_masks(
     if py is None:
         return {"ok": False, "reason": why}
     cmd = [
-        str(py), "-I", str(RUNNER),
-        "--tool-dir", str(tool_dir),
+        *tool_command(py, tool_dir),
         "--input", str(Path(photos_dir).resolve()),
         "--output", str(Path(mask_dir).resolve().parent),
         "--mask-dirname", Path(mask_dir).name,
@@ -200,6 +221,22 @@ def generate_masks(
     return res
 
 
+def _model_for(photos_dir: Path, preset_id: str | None) -> str:
+    from PIL import Image
+
+    from core.artifact_recognizer import auto_mask_model, is_dark_table, pick_photos
+
+    thumbs = []
+    for p in pick_photos([Path(photos_dir)], 8):
+        try:
+            with Image.open(p) as im:
+                im.draft("RGB", (320, 320))
+                thumbs.append(im.convert("RGB"))
+        except OSError:
+            continue
+    return auto_mask_model(preset_id, is_dark_table(thumbs))
+
+
 def ensure_masks_for_dir(
     photos_dir: Path,
     masks_dir: Path | None,
@@ -223,6 +260,9 @@ def ensure_masks_for_dir(
         return None
     if not list_photos(photos_dir):
         return None
+    if str(s.get("model")) == "auto":
+        s["model"] = _model_for(photos_dir, (config or {}).get("artifact_preset"))
+        log(f"[auto-mask] {label}: tự chọn model {s['model']}")
 
     candidates: list[Path] = []  # where new masks may be written
     if str(s.get("location", "beside_photos")) == "beside_photos":
@@ -236,11 +276,17 @@ def ensure_masks_for_dir(
         if total and hit == total:  # partial = interrupted run: regenerate (the tool skips existing masks)
             log(f"[auto-mask] {label}: dùng lại {hit}/{total} mask có sẵn tại {target}")
             return target
+    if s.get("model") == "sam2-auto" and "sam2-auto" not in tool_models(s, runner):
+        log(f"[auto-mask] ⚠ {label}: tool mask này chưa có sam2-auto -> dùng birefnet-general, vật mảnh dễ dính bàn xoay, cần xem lại mask")
+        s["model"] = "birefnet-general"
     for target in candidates:
         if not _writable(target):
             log(f"[auto-mask] {label}: không ghi được vào {target}, thử chỗ khác")
             continue
         res = generate_masks(photos_dir, target, s, log=log, runner=runner)
+        if res.get("reason") and '"no_seed"' in res["reason"]:
+            log(f"[auto-mask] ⚠ {label}: SAM 2 không tìm được ảnh mẫu -> dùng birefnet-general, cần xem lại mask")
+            res = generate_masks(photos_dir, target, {**s, "model": "birefnet-general"}, log=log, runner=runner)
         if res.get("ok"):
             log(f"[auto-mask] {label}: xong {res['matched']}/{res['photos']} mask tại {target}")
             return target

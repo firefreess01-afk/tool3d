@@ -22,13 +22,7 @@ from core.multiface_orchestrator import (
 from core.multiface_registration import extract_camera_centers_ms
 from core.nonrigid_warp import snap_obj_to_surface, warp_mesh_nonrigid_tps
 from core.obj_transform import verify_direct_obj_against_stl
-from core.obj_view_export import (
-    export_viewer_obj_from_glb,
-    patch_glb_double_sided,
-    stand_thin_glb_upright,
-    thin_upright_opts,
-    thin_upright_wanted,
-)
+from core.view_orient import finalize_view_outputs
 from core.orchestrator import MS_SCRIPTS_DIR, _run_metashape_script
 from core.engine_shared import export_web_pbr_glb_universal
 from core.realityscan import (  # RealityScan engine (frozen, see DECISIONS.md)
@@ -461,6 +455,11 @@ def run_stl_free_pipeline(
     mode_tag = "photo-only-thin" if thin_sheet else "photo-only-soft"
     if len(poses_spec) != 2:
         raise ValueError(f"`{mode_tag}` currently requires exactly 2 opposing poses (got {len(poses_spec)}).")
+    if not thin_sheet and str(config.get("multiface", {}).get("photo_only_merge", "")).strip().lower() == "two-shell":
+        from core.soft_two_shell import run_two_shell_pipeline
+
+        return run_two_shell_pipeline(poses_spec, out_dir, config, work_dir=work_dir, out_name=out_name,
+                                      target_size_mm=target_size_mm, resume=resume)
     if not thin_sheet and str(config.get("multiface", {}).get("photo_only_merge", "")).strip().lower() == "cloth-bag":
         from core.cloth_bag.pipeline import run_cloth_bag_pipeline
 
@@ -1225,10 +1224,7 @@ def run_stl_free_pipeline(
                     master_uv_obj, pose_artifacts, t_paths, work_dir, final_glb_path, mf_cfg, logger)
                 if web_glb_info is not None:
                     web_glb_info["detail_normal"] = detail_info
-            patch_glb_double_sided(final_glb_path)
-            if thin_sheet and thin_upright_wanted(config, "photo-only-thin"):
-                stand_thin_glb_upright(final_glb_path, logger=logger, **thin_upright_opts(config))
-            view_obj_info = export_viewer_obj_from_glb(final_glb_path, logger=logger)
+            view_obj_info = finalize_view_outputs(final_glb_path, config, mode_tag, logger=logger)
 
     tex_metrics = {
         "artifact_type": mode_tag,

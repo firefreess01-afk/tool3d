@@ -16,6 +16,7 @@ testdata/
 *.zip
 batch_summary.csv
 batch_summary.json
+batch_queue.json
 _supervisor_runs/
 
 *.log

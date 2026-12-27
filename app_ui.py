@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import json
 import mimetypes
@@ -57,6 +58,7 @@ from core import versioning
 from core.agent_tools import SUPERVISOR_DIRNAME
 from core.artifact_presets import apply_preset_config, get_preset, public_presets, resolve_preset_mode
 from core.backup_export import BackupJobManager, discover_backup_projects
+from core import night_queue, quality_gate
 from core.metrics import get_metrics
 from core.safe_fix import run_guarded_fix
 from core.state import load_config
@@ -73,6 +75,19 @@ def _snapshot_before(out_dir: Path, label: str, jm: "JobManager") -> None:
         jm.append_log(f"[Version] Đã lưu {m['version']} trước `{label}`" + (" (không đổi)" if m.get("reused") else ""))
     except Exception as exc:  # never block the user's job because of snapshot bookkeeping
         jm.append_log(f"[Version WARN] Không lưu được snapshot trước `{label}`: {exc}")
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Stop a job with all its children, so metashape.exe / blender.exe never stay behind and lock the .psx."""
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10, check=False)
+        else:
+            proc.terminate()
+    except Exception:
+        with contextlib.suppress(Exception):
+            proc.terminate()
 
 
 class JobManager:
@@ -159,7 +174,7 @@ class JobManager:
         if self.status == "done":
             return 100
         if len(self.queue_items) > 1:
-            done_q = sum(1 for q in self.queue_items if q["status"] in ("done", "failed", "skipped"))
+            done_q = sum(1 for q in self.queue_items if q["status"] in ("done", "review", "failed", "skipped"))
             step_frac = self._step_fraction_locked()
             running_q = 1 if any(q["status"] == "running" for q in self.queue_items) else 0
             pct = ((done_q + running_q * step_frac) / len(self.queue_items)) * 100.0
@@ -324,26 +339,10 @@ class JobManager:
             proc = self._proc
         self.append_log("[UI] Stop requested by user. Terminating active process...")
         if proc is not None:
-            try:
-                if sys.platform == "win32":
-                    # Kill entire process tree (/T) so child metashape.exe / blender.exe don't stay orphaned & lock .psx!
-                    subprocess.run(
-                        ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=10,
-                        check=False,
-                    )
-                else:
-                    proc.terminate()
-            except Exception:
-                try:
-                    proc.terminate()
-                except Exception:
-                    pass
+            _kill_tree(proc)
         return True
 
-    def _run_subprocess(self, cmd: list[str], cwd: Path) -> int:
+    def _run_subprocess(self, cmd: list[str], cwd: Path, timeout_sec: float = 0) -> int:
         self.append_log(f"$ {' '.join(cmd)}")
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
@@ -361,9 +360,23 @@ class JobManager:
         with self._lock:
             self._proc = proc
         assert proc.stdout is not None
-        for line in proc.stdout:
-            self.append_log(line)
-        rc = proc.wait()
+        killer = None
+        if timeout_sec > 0:
+
+            def _too_long() -> None:
+                self.append_log(f"[UI] Quá {timeout_sec / 3600:.1f} giờ, dừng món này.")
+                _kill_tree(proc)
+
+            killer = threading.Timer(timeout_sec, _too_long)
+            killer.daemon = True
+            killer.start()
+        try:
+            for line in proc.stdout:
+                self.append_log(line)
+            rc = proc.wait()
+        finally:
+            if killer is not None:
+                killer.cancel()
         with self._lock:
             self._proc = None
         return rc
@@ -559,10 +572,28 @@ def _collect_outputs_summary() -> list[dict[str, Any]]:
                 "qa_images": [str(p) for p in qa_imgs],
                 "texture_images": [str(p) for p in tex_imgs[:2]],
                 "qa_review": qa_review_summary,
+                "gate": {k: v for k, v in (quality_gate.load(d) or {}).items() if k in ("verdict", "reasons", "notes")} or None,
                 "supervisor": supervisor_summary,
             }
         )
     return items
+
+
+def _gate_item(jm: JobManager, out_dir: Path, rc: int, cfg: dict[str, Any]) -> tuple[str, str]:
+    """(SUCCESS | NEEDS_REVIEW | FAILED, lý do) của một món vừa dựng xong."""
+    if rc == quality_gate.EXIT_CODE:
+        return "NEEDS_REVIEW", "; ".join((quality_gate.load(out_dir) or {}).get("reasons") or ["dừng sớm"])
+    if rc != 0:
+        return "FAILED", f"exit={rc}"
+    if not quality_gate.settings(cfg)["enabled"]:
+        return "SUCCESS", ""
+    jm.set_step("post", "running", "Cổng chất lượng: so model với ảnh chụp")
+    (out_dir / quality_gate.FILENAME).unlink(missing_ok=True)  # không đọc nhầm kết quả lần trước
+    jm._run_subprocess([sys.executable, "-X", "utf8", "-m", "core.quality_gate", str(out_dir)], HARNESS_ROOT, timeout_sec=900)
+    res = quality_gate.load(out_dir)
+    if res is None:
+        return "NEEDS_REVIEW", "không đo được chất lượng"
+    return ("SUCCESS", "") if res["verdict"] == "ok" else ("NEEDS_REVIEW", "; ".join(res["reasons"]))
 
 
 PHOTO_ONLY_MODES = {"photo-only-rigid", "photo-only-soft", "photo-only-thin"}
@@ -810,7 +841,8 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/presets":
-            self._send_json({"presets": public_presets()})
+            on = bool((load_config(HARNESS_ROOT / "config.yaml").get("recognize") or {}).get("enabled"))
+            self._send_json({"presets": public_presets(), "recognize": on})
             return
 
         if path == "/api/outputs":
@@ -834,6 +866,10 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
             self._send_json({"reviews": load_all_qa_reviews(HARNESS_ROOT)})
             return
 
+        if path == "/api/batch/pending":
+            left = None if JOBS.is_running() else night_queue.pending(HARNESS_ROOT)
+            self._send_json({"pending": left})
+            return
         if path == "/api/supervisor/pending":
             self._send_json({"pending": APPROVALS.pending()})
             return
@@ -908,6 +944,19 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
             use_stl = _as_bool(body.get("use_stl", True), True)
             scans = scan_batch_root(Path(folder), outputs_root=HARNESS_ROOT, ignore_stl=not use_stl)
             self._send_json({"items": [s.to_dict() for s in scans], "use_stl": use_stl})
+            return
+
+        if path == "/api/recognize":
+            from core.artifact_recognizer import recognize
+
+            folder = str(body.get("folder", "")).strip()
+            if not folder or not Path(folder).is_dir():
+                self._send_json({"error": "Folder path is required."}, code=400)
+                return
+            use_stl = _as_bool(body.get("use_stl", True), True)
+            scan = scan_artifact_folder(Path(folder), outputs_root=HARNESS_ROOT, ignore_stl=not use_stl)
+            self._send_json(recognize([Path(p.photos_dir) for p in scan.poses], bool(scan.stl_path),
+                                      load_config(HARNESS_ROOT / "config.yaml")))
             return
 
         if path == "/api/open-path":
@@ -1179,6 +1228,11 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
             self._send_json({"started": True, "out_dir": str(out_dir)})
             return
 
+        if path == "/api/batch/forget":
+            night_queue.clear(HARNESS_ROOT)
+            self._send_json({"ok": True})
+            return
+
         if path == "/api/run/batch":
             req_items = body.get("items", [])
             if not req_items:
@@ -1198,144 +1252,178 @@ class ControlPanelHandler(BaseHTTPRequestHandler):
                     self._send_json({"error": f"{it.get('artifact_id', '?')}: {exc}"}, code=400)
                     return
 
+            queue_body = {**body, "items": req_items}
+
+            def _run_item(jm: JobManager, i: int, it: dict[str, Any], guard: dict[str, Any]) -> dict[str, Any] | None:
+                jm.init_steps(
+                    [
+                        ("prep", "1. Chuẩn bị"),
+                        ("align", "2. Align Ảnh"),
+                        ("register", "3. Khớp 3D"),
+                        ("texture", "4. Texture 8K & GLB"),
+                        ("verify", "5. Xác minh"),
+                        ("post", "6. QA / Auto-QA"),
+                    ]
+                )
+                jm.update_queue_item(i + 1, "running", "Đang chuẩn bị")
+                jm.set_step("prep", "running", str(it.get("artifact_id", "")))
+                it_mode = str(it.get("mode") or "")
+                it_use_stl = _as_bool(it.get("use_stl", True), True)
+                if not it_mode and it.get("preset"):
+                    try:
+                        it_mode = _mode_from_preset(Path(str(it.get("root_dir") or "")), str(it["preset"]), it_use_stl)
+                    except ValueError as exc:
+                        jm.append_log(f"[BATCH] Bỏ qua {it.get('artifact_id')}: {exc}")
+                        jm.update_queue_item(i + 1, "skipped", "Loại chưa hỗ trợ")
+                        return None
+                scan = scan_artifact_folder(
+                    Path(it["root_dir"]),
+                    outputs_root=HARNESS_ROOT,
+                    ignore_stl=(not it_use_stl) or it_mode in PHOTO_ONLY_MODES,
+                )
+                if not it_use_stl and it_mode and it_mode not in PHOTO_ONLY_MODES:
+                    jm.append_log(f"[BATCH] Bỏ qua {scan.artifact_id}: đã bỏ dùng STL nhưng chọn chế độ cần STL")
+                    jm.update_queue_item(i + 1, "skipped", "Chế độ cần STL")
+                    return None
+                if (it_mode or scan.recommended_mode) in PHOTO_ONLY_MODES and len(scan.poses) >= _min_poses(it_mode or scan.recommended_mode):
+                    scan.valid = True
+                if not scan.valid:
+                    jm.append_log(f"[BATCH] Skipping invalid artifact: {it.get('artifact_id')}")
+                    jm.update_queue_item(i + 1, "skipped", "Không hợp lệ")
+                    return None
+                mode = it.get("mode") or scan.recommended_mode
+                if mode in PHOTO_ONLY_MODES and sizes[i] is None:  # mode came from the scan, not the request
+                    jm.append_log(f"[BATCH] Bỏ qua {scan.artifact_id}: photo-only cần kích thước thật (mm)")
+                    jm.update_queue_item(i + 1, "skipped", "Thiếu kích thước")
+                    return None
+                base_cfg = load_config(HARNESS_ROOT / "config.yaml")
+                base_out_dir = HARNESS_ROOT / resolve_engine_output_dirname(
+                    scan.artifact_id, engine=batch_engine, config=base_cfg
+                )
+                half_done = Path(str(it.get("resume_dir") or "-"))
+                go_on = half_done.is_dir() and half_done.name.startswith("output_") and half_done.resolve().parent == HARNESS_ROOT
+                out_dir = half_done if go_on else resolve_unique_output_dir(base_out_dir, resume=resume)
+                night_queue.began(HARNESS_ROOT, i, out_dir)
+                cfg_path = _write_override_config(
+                    out_dir,
+                    {
+                        "engine": batch_engine,
+                        "preset": it.get("preset"),
+                        "mask_erode_px": it.get("erode_px", scan.recommended_erode_px),
+                        "texture_size": it.get("texture_size", 8192),
+                        "web_glb_texture_size": it.get("web_glb_texture_size", scan.recommended_web_tex),
+                        "web_glb_target_faces": it.get("web_glb_target_faces", 250000),
+                        "export_blend_polish": batch_blend_polish,
+                        "remove_hanger": _as_bool(it.get("remove_hanger", batch_remove_hanger), False),
+                        "export_agisoft": _as_bool(body.get("export_agisoft", True), True),
+                        "agisoft_dense": _as_bool(body.get("agisoft_dense", False), False),
+                    },
+                )
+                cmd = build_cli_command(
+                    scan=scan,
+                    python_exe=Path(sys.executable),
+                    harness_root=HARNESS_ROOT,
+                    out_dir=out_dir,
+                    mode_override=mode,
+                    config_path=cfg_path,
+                    resume=resume or go_on,
+                    target_size_mm=sizes[i],
+                    engine=batch_engine,
+                )
+                jm.append_log(f"\n========== [BATCH {i + 1}/{len(req_items)}] {scan.artifact_id} ({mode}) ==========")
+                t0 = time.perf_counter()
+                rc = jm._run_subprocess(cmd, HARNESS_ROOT, timeout_sec=float(guard["item_timeout_hours"]) * 3600)
+                elapsed = round(time.perf_counter() - t0, 2)
+                if rc == 0 and scan.recommended_despill:
+                    objs_d = sorted(out_dir.glob("*_textured.obj")) or sorted(out_dir.glob("*.obj"))
+                    if objs_d:
+                        _snapshot_before(out_dir, "pipeline_output", jm)
+                        jm.append_log(f"[BATCH] Auto chroma-despill for {scan.artifact_id} ({scan.background_type})...")
+                        rc_ds = jm._run_subprocess(
+                            [
+                                sys.executable,
+                                "-c",
+                                (
+                                    f"from pathlib import Path; from core.texture_despill import despill_chroma_fringe_obj; "
+                                    f"print(despill_chroma_fringe_obj(Path({str(objs_d[0])!r}), bg_mode='auto', in_place=True))"
+                                ),
+                            ],
+                            HARNESS_ROOT,
+                        )
+                        if rc_ds == 0:
+                            _refresh_web_glb_and_view_obj(objs_d[0], jm)
+                if rc == 0 and render_qa:
+                    objs = sorted(out_dir.glob("*_textured.obj")) or sorted(out_dir.glob("*.obj"))
+                    if objs:
+                        _render_qa_6view_helper(objs[0], out_dir / f"qa_6view_{scan.artifact_id}.png", jm)
+                if rc == 0 and batch_blend_polish and mode not in {"photo-only-soft", "photo-only-rigid"}:
+                    if not list(out_dir.glob("*_polish.blend")):
+                        jm.append_log(f"[BATCH] Building Blender Polish Workspace (.blend) for {scan.artifact_id}...")
+                        jm._run_subprocess(
+                            [sys.executable, "-m", "core.blender_polish", "build", str(out_dir)],
+                            HARNESS_ROOT,
+                        )
+                if rc == 0 and auto_qa:
+                    jm.set_step("post", "running", "Auto-QA Agent")
+                    _run_auto_qa_for_dir(out_dir, load_qa_config(HARNESS_ROOT), jm)
+                status, why = _gate_item(jm, out_dir, rc, base_cfg)
+                q_status, q_text = {"SUCCESS": ("done", "Hoàn tất"), "NEEDS_REVIEW": ("review", "Cần xem lại")}.get(status, ("failed", f"Lỗi ({rc})"))
+                jm.update_queue_item(i + 1, q_status, q_text, elapsed)
+                glbs = sorted(out_dir.glob("*.glb"))
+                rec = {
+                    "artifact_id": scan.artifact_id,
+                    "mode": mode,
+                    "status": status,
+                    "faces": scan.stl_faces,
+                    "photos": scan.total_photos,
+                    "poses": len(scan.poses),
+                    "erode_px": it.get("erode_px", scan.recommended_erode_px),
+                    "elapsed_sec": elapsed,
+                    "out_dir": str(out_dir),
+                    "glb_path": str(glbs[0]) if glbs else "",
+                    "error": why,
+                }
+                return rec
+
             def _batch_worker(jm: JobManager) -> bool:
                 records: list[dict[str, Any]] = []
-                all_ok = True
+                guard = night_queue.settings(load_config(HARNESS_ROOT / "config.yaml"))
+                night_queue.start(HARNESS_ROOT, queue_body)
                 jm.init_queue_items([str(it.get("artifact_id", f"Item {k+1}")) for k, it in enumerate(req_items)])
-                for i, it in enumerate(req_items):
-                    if jm._stop_requested:
-                        break
-                    jm.queue_index = i + 1
-                    jm.init_steps(
-                        [
-                            ("prep", "1. Chuẩn bị"),
-                            ("align", "2. Align Ảnh"),
-                            ("register", "3. Khớp 3D"),
-                            ("texture", "4. Texture 8K & GLB"),
-                            ("verify", "5. Xác minh"),
-                            ("post", "6. QA / Auto-QA"),
-                        ]
-                    )
-                    jm.update_queue_item(i + 1, "running", "Đang chuẩn bị")
-                    jm.set_step("prep", "running", str(it.get("artifact_id", "")))
-                    it_mode = str(it.get("mode") or "")
-                    it_use_stl = _as_bool(it.get("use_stl", True), True)
-                    if not it_mode and it.get("preset"):
+                out_of_space = False
+                with night_queue.keep_awake():
+                    for i, it in enumerate(req_items):
+                        if jm._stop_requested:
+                            break
+                        free = night_queue.free_gb(HARNESS_ROOT)
+                        if free < float(guard["min_free_gb"]):
+                            out_of_space = True
+                            jm.append_log(f"[BATCH] ⛔ Ổ đĩa còn {free:.0f} GB (dưới {guard['min_free_gb']} GB): dừng hàng đợi, còn {len(req_items) - i} món chưa chạy.")
+                            for k in range(i, len(req_items)):
+                                jm.update_queue_item(k + 1, "skipped", "Ổ đĩa sắp đầy")
+                            break
+                        jm.queue_index = i + 1
                         try:
-                            it_mode = _mode_from_preset(Path(str(it.get("root_dir") or "")), str(it["preset"]), it_use_stl)
-                        except ValueError as exc:
-                            jm.append_log(f"[BATCH] Bỏ qua {it.get('artifact_id')}: {exc}")
-                            jm.update_queue_item(i + 1, "skipped", "Loại chưa hỗ trợ")
-                            continue
-                    scan = scan_artifact_folder(
-                        Path(it["root_dir"]),
-                        outputs_root=HARNESS_ROOT,
-                        ignore_stl=(not it_use_stl) or it_mode in PHOTO_ONLY_MODES,
-                    )
-                    if not it_use_stl and it_mode and it_mode not in PHOTO_ONLY_MODES:
-                        jm.append_log(f"[BATCH] Bỏ qua {scan.artifact_id}: đã bỏ dùng STL nhưng chọn chế độ cần STL")
-                        jm.update_queue_item(i + 1, "skipped", "Chế độ cần STL")
-                        continue
-                    if (it_mode or scan.recommended_mode) in PHOTO_ONLY_MODES and len(scan.poses) >= _min_poses(it_mode or scan.recommended_mode):
-                        scan.valid = True
-                    if not scan.valid:
-                        jm.append_log(f"[BATCH] Skipping invalid artifact: {it.get('artifact_id')}")
-                        jm.update_queue_item(i + 1, "skipped", "Không hợp lệ")
-                        continue
-                    mode = it.get("mode") or scan.recommended_mode
-                    if mode in PHOTO_ONLY_MODES and sizes[i] is None:  # mode came from the scan, not the request
-                        jm.append_log(f"[BATCH] Bỏ qua {scan.artifact_id}: photo-only cần kích thước thật (mm)")
-                        jm.update_queue_item(i + 1, "skipped", "Thiếu kích thước")
-                        continue
-                    base_cfg = load_config(HARNESS_ROOT / "config.yaml")
-                    base_out_dir = HARNESS_ROOT / resolve_engine_output_dirname(
-                        scan.artifact_id, engine=batch_engine, config=base_cfg
-                    )
-                    out_dir = resolve_unique_output_dir(base_out_dir, resume=resume)
-                    cfg_path = _write_override_config(
-                        out_dir,
-                        {
-                            "engine": batch_engine,
-                            "preset": it.get("preset"),
-                            "mask_erode_px": it.get("erode_px", scan.recommended_erode_px),
-                            "texture_size": it.get("texture_size", 8192),
-                            "web_glb_texture_size": it.get("web_glb_texture_size", scan.recommended_web_tex),
-                            "web_glb_target_faces": it.get("web_glb_target_faces", 250000),
-                            "export_blend_polish": batch_blend_polish,
-                            "remove_hanger": _as_bool(it.get("remove_hanger", batch_remove_hanger), False),
-                            "export_agisoft": _as_bool(body.get("export_agisoft", True), True),
-                            "agisoft_dense": _as_bool(body.get("agisoft_dense", False), False),
-                        },
-                    )
-                    cmd = build_cli_command(
-                        scan=scan,
-                        python_exe=Path(sys.executable),
-                        harness_root=HARNESS_ROOT,
-                        out_dir=out_dir,
-                        mode_override=mode,
-                        config_path=cfg_path,
-                        resume=resume,
-                        target_size_mm=sizes[i],
-                        engine=batch_engine,
-                    )
-                    jm.append_log(f"\n========== [BATCH {i + 1}/{len(req_items)}] {scan.artifact_id} ({mode}) ==========")
-                    t0 = time.perf_counter()
-                    rc = jm._run_subprocess(cmd, HARNESS_ROOT)
-                    elapsed = round(time.perf_counter() - t0, 2)
-                    if rc == 0 and scan.recommended_despill:
-                        objs_d = sorted(out_dir.glob("*_textured.obj")) or sorted(out_dir.glob("*.obj"))
-                        if objs_d:
-                            _snapshot_before(out_dir, "pipeline_output", jm)
-                            jm.append_log(f"[BATCH] Auto chroma-despill for {scan.artifact_id} ({scan.background_type})...")
-                            rc_ds = jm._run_subprocess(
-                                [
-                                    sys.executable,
-                                    "-c",
-                                    (
-                                        f"from pathlib import Path; from core.texture_despill import despill_chroma_fringe_obj; "
-                                        f"print(despill_chroma_fringe_obj(Path({str(objs_d[0])!r}), bg_mode='auto', in_place=True))"
-                                    ),
-                                ],
-                                HARNESS_ROOT,
-                            )
-                            if rc_ds == 0:
-                                _refresh_web_glb_and_view_obj(objs_d[0], jm)
-                    if rc == 0 and render_qa:
-                        objs = sorted(out_dir.glob("*_textured.obj")) or sorted(out_dir.glob("*.obj"))
-                        if objs:
-                            _render_qa_6view_helper(objs[0], out_dir / f"qa_6view_{scan.artifact_id}.png", jm)
-                    if rc == 0 and batch_blend_polish and mode not in {"photo-only-soft", "photo-only-rigid"}:
-                        if not list(out_dir.glob("*_polish.blend")):
-                            jm.append_log(f"[BATCH] Building Blender Polish Workspace (.blend) for {scan.artifact_id}...")
-                            jm._run_subprocess(
-                                [sys.executable, "-m", "core.blender_polish", "build", str(out_dir)],
-                                HARNESS_ROOT,
-                            )
-                    if rc == 0 and auto_qa:
-                        jm.set_step("post", "running", "Auto-QA Agent")
-                        _run_auto_qa_for_dir(out_dir, load_qa_config(HARNESS_ROOT), jm)
-                    jm.update_queue_item(i + 1, "done" if rc == 0 else "failed", "Hoàn tất" if rc == 0 else f"Lỗi ({rc})", elapsed)
-                    glbs = sorted(out_dir.glob("*.glb"))
-                    rec = {
-                        "artifact_id": scan.artifact_id,
-                        "mode": mode,
-                        "status": "SUCCESS" if rc == 0 else "FAILED",
-                        "faces": scan.stl_faces,
-                        "photos": scan.total_photos,
-                        "poses": len(scan.poses),
-                        "erode_px": it.get("erode_px", scan.recommended_erode_px),
-                        "elapsed_sec": elapsed,
-                        "out_dir": str(out_dir),
-                        "glb_path": str(glbs[0]) if glbs else "",
-                        "error": "" if rc == 0 else f"exit={rc}",
-                    }
-                    records.append(rec)
-                    jm.last_records = list(records)
-                    if rc != 0:
-                        all_ok = False
+                            rec = _run_item(jm, i, it, guard)
+                        except Exception as exc:  # một món hỏng không được làm dừng cả đêm
+                            jm.append_log(f"[BATCH] ✕ {it.get('artifact_id')}: {exc}")
+                            jm.update_queue_item(i + 1, "failed", "Lỗi")
+                            rec = {"artifact_id": it.get("artifact_id"), "mode": it.get("mode"), "status": "FAILED", "error": str(exc)}
+                        if jm._stop_requested:
+                            break
+                        night_queue.mark(HARNESS_ROOT, i)
+                        if rec is not None:
+                            records.append(rec)
+                            jm.last_records = list(records)
                 export_batch_summary(records, HARNESS_ROOT)
                 jm.append_log(f"[BATCH] Saved batch_summary.csv & batch_summary.json in {HARNESS_ROOT}")
-                return all_ok
+                for name, label in (("SUCCESS", "Đạt"), ("NEEDS_REVIEW", "Cần xem lại"), ("FAILED", "Lỗi")):
+                    got = [r for r in records if r["status"] == name]
+                    if got:
+                        jm.append_log(f"[BATCH] {label}: {len(got)}")
+                        for r in got if name != "SUCCESS" else []:
+                            jm.append_log(f"[BATCH]   {r['artifact_id']}: {r['error']}")
+                return not out_of_space and not any(r["status"] == "FAILED" for r in records)
 
             ok = JOBS.start_job("batch", f"Industrial Batch ({len(req_items)} artifacts)", _batch_worker, queue_total=len(req_items))
             if not ok:
@@ -1681,14 +1769,15 @@ def _refresh_web_glb_and_view_obj(obj_p: Path, jm: JobManager) -> None:
         f"from pathlib import Path; "
         f"from core.state import load_config; "
         f"from core.engine_shared import export_web_pbr_glb_universal; "
-        f"from core.obj_view_export import patch_glb_double_sided, export_viewer_obj_from_glb; "
+        f"from core.view_orient import finalize_view_outputs; import json; "
         f"cfg = load_config(Path({cfg_arg!r})); ms = cfg.get('metashape', {{}}); "
         f"export_web_pbr_glb_universal(Path({str(obj_p)!r}), Path({str(glb_p)!r}), cfg, "
         f"target_faces=int(ms.get('web_glb_target_faces', 250000)), "
         f"tex_size=int(ms.get('web_glb_texture_size', 4096)), "
         f"bake_ao=bool(ms.get('web_glb_bake_ao', True))); "
-        f"patch_glb_double_sided(Path({str(glb_p)!r})); "
-        f"print(export_viewer_obj_from_glb(Path({str(glb_p)!r})))"
+        f"rep = Path({str(obj_p.parent / 'report.json')!r}); "
+        f"kind = json.loads(rep.read_text(encoding='utf-8')).get('artifact_type') if rep.is_file() else None; "
+        f"print(finalize_view_outputs(Path({str(glb_p)!r}), cfg, kind))"
     )
     jm._run_subprocess([sys.executable, "-c", code], HARNESS_ROOT)
 

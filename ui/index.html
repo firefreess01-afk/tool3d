@@ -115,6 +115,7 @@
   }
   .q-chip.running { border-color: var(--accent2); color: #f8fafc; background: rgba(59,130,246,0.18); }
   .q-chip.done { border-color: rgba(16,185,129,0.5); color: #a7f3d0; }
+  .q-chip.review { border-color: var(--warn); color: #fde68a; }
   .q-chip.failed { border-color: rgba(239,68,68,0.5); color: #fecaca; }
   .job-banner.idle { background: var(--panel); border-color: var(--border); }
   .job-banner.done { background: rgba(16,185,129,0.14); border-color: rgba(16,185,129,0.45); }
@@ -343,6 +344,7 @@
             <button class="btn btn-primary" onclick="scanSingle()">Quét</button>
           </div>
           <div class="scan-box" id="singleScanBox"><span class="hint">Chọn thư mục rồi bấm Quét để tự đề xuất cấu hình.</span></div>
+          <div class="scan-box" id="singleRecognizeBox" style="display:none; margin-top:8px;"></div>
         </div>
 
         <div class="card">
@@ -498,6 +500,11 @@
           <label><input type="checkbox" id="batchAutoQa" /> Auto-QA</label>
         </div>
         <button class="btn btn-success" onclick="runBatch()">Chạy hàng loạt</button>
+      </div>
+      <div id="batchPending" class="row" style="display:none; margin:12px 0 0; align-items:center; gap:8px;">
+        <span id="batchPendingText" style="flex:1; color:var(--warn);"></span>
+        <button class="btn btn-sm btn-primary" onclick="continueBatch()">Chạy tiếp</button>
+        <button class="btn btn-sm" onclick="forgetBatch()">Bỏ</button>
       </div>
     </div>
 
@@ -913,7 +920,7 @@
             <option value="post_edit" selected>Hậu kỳ sẵn sàng — Chuyển máy làm tiếp Blender &amp; Panel (khuyên dùng)</option>
             <option value="cloud_edit">Cloud PC siêu gọn — Nhẹ nhất (~5 GB, giữ align Agent &amp; Blender)</option>
             <option value="review_edit">Kèm sẵn dự án Agisoft .psx (mở sửa tay ngay trong Metashape)</option>
-            <option value="full_master">Lưu trữ đầy đủ (Master OBJ 8K + Hậu kỳ + Agisoft .psx + Agent)</option>
+            <option value="final_edit">Bản cuối, sửa được — kèm ảnh gốc, Agisoft, Blender (lưu trữ lâu dài)</option>
             <option value="deliver_only">Chỉ thành phẩm Web &amp; QA (siêu nhẹ ~20–60 MB/món)</option>
           </select>
         </div>
@@ -963,7 +970,7 @@
         <h2><span class="no">2</span>Danh sách hiện vật (<span id="backupCountLbl">0</span>)</h2>
         <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <input type="text" id="backupFilter" placeholder="Lọc theo mã hiện vật..." oninput="renderBackupTable()" style="width:200px; padding:5px 8px;" />
-          <button class="btn btn-sm" onclick="selectBackupProjects('latest')">Chỉ bản mới nhất</button>
+          <button class="btn btn-sm" onclick="selectBackupProjects('latest')" title="Các bản giữ lại trong bảng BAN_CHOT.md; hiện vật không có trong bảng thì lấy bản mới nhất">Bản chốt / mới nhất</button>
           <button class="btn btn-sm" onclick="selectBackupProjects('all')">Chọn tất cả</button>
           <button class="btn btn-sm" onclick="selectBackupProjects('none')">Bỏ chọn</button>
         </div>
@@ -1000,6 +1007,7 @@ let batchItems = [];
 let outputsCache = [];
 
 function switchTab(id, btn) {
+  if (id === 'batch') loadPendingBatch();
   document.querySelectorAll('.tab-panel').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
   document.getElementById('tab-' + id).classList.add('active');
@@ -1077,7 +1085,7 @@ function renderJobProgress(st) {
   if (qItems.length > 1) {
     qChips.style.display = 'flex';
     qChips.innerHTML = qItems.map((q, i) => {
-      const ico = q.status === 'done' ? '✓' : q.status === 'running' ? '●' : q.status === 'failed' ? '✕' : '○';
+      const ico = q.status === 'review' ? '!' : q.status === 'done' ? '✓' : q.status === 'running' ? '●' : q.status === 'failed' ? '✕' : '○';
       const dur = fmtStepDur(q.elapsed_sec);
       const extra = q.status === 'running' && q.stage ? ` · ${q.stage}` : (dur ? ` (${dur})` : '');
       return `<span class="q-chip ${q.status}">${ico} ${i + 1}. ${q.name}${extra}</span>`;
@@ -1279,6 +1287,7 @@ async function scanSingle(useStl) {
       </div>
       ${it.issues.length ? `<div style="color:var(--err); margin-top:8px;">${_escHtml(it.issues.join('; '))}</div>` : ''}
     `;
+    recognizeSingle(folder, useStl);
   } catch (e) {
     box.innerHTML = `<span style="color:var(--err)">Lỗi quét: ${e.message}</span>`;
   }
@@ -1301,10 +1310,38 @@ function presetOptionsHtml(selected) {
 
 async function loadPresets() {
   try {
-    PRESETS = (await api('/api/presets')).presets || [];
+    const r = await api('/api/presets');
+    PRESETS = r.presets || [];
+    recognizeOn = !!r.recognize;
   } catch (e) { PRESETS = []; }
   const sel = document.getElementById('singlePreset');
   if (sel) sel.innerHTML = '<option value="">— Theo đề xuất khi quét —</option>' + presetOptionsHtml('');
+}
+
+// ---- Suggestion from the photos themselves (core/artifact_recognizer.py). The user always picks.
+let recognizeOn = false, recognizeSeq = 0;
+
+async function recognizeSingle(folder, useStl) {
+  const box = document.getElementById('singleRecognizeBox');
+  const seq = ++recognizeSeq;
+  if (!recognizeOn) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  box.innerHTML = '<span class="hint">Đang nhìn ảnh để nhận ra hiện vật (khoảng 20 giây)...</span>';
+  let r;
+  try {
+    r = await api('/api/recognize', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({folder, use_stl: useStl})});
+  } catch (e) { r = {ok: false, reason: e.message}; }
+  if (seq !== recognizeSeq) return;  // another folder was scanned meanwhile
+  if (!r.ok) { box.innerHTML = `<span class="hint">Chưa nhận ra từ ảnh: ${_escHtml(r.reason || '')}</span>`; return; }
+  box.innerHTML = `<div class="hint" style="margin-bottom:6px;">Nhìn ảnh, giống nhất là (${r.sure ? 'khá chắc' : '<b style="color:var(--warn)">còn phân vân, bạn xem lại</b>'}). Bấm để chọn:</div>`
+    + '<div class="preset-grid" style="margin-bottom:0;">' + r.suggestions.map((s, i) =>
+      `<button class="preset-btn" onclick="pickRecognized('${s.preset}')"><strong>${i + 1}. ${_escHtml(s.label)}</strong>`
+      + `<span>Tool mask: <b>${_escHtml(s.mask.model)}</b>. ${_escHtml(s.mask.why)}</span></button>`).join('') + '</div>';
+}
+
+function pickRecognized(id) {
+  document.getElementById('singlePreset').value = id;
+  onSinglePresetChange();
 }
 
 function presetNoteHtml(p, hasStl) {
@@ -1532,6 +1569,28 @@ function onBatchModeChange(i) {
 
 function toggleAllBatch(master) {
   document.querySelectorAll('.batch-chk:not(:disabled)').forEach(c => c.checked = master.checked);
+}
+
+// Queue left unfinished by a power cut, a reboot or a closed panel
+let pendingBatch = null;
+async function loadPendingBatch() {
+  try { pendingBatch = (await api('/api/batch/pending')).pending; } catch (e) { pendingBatch = null; }
+  document.getElementById('batchPending').style.display = pendingBatch ? 'flex' : 'none';
+  if (pendingBatch) document.getElementById('batchPendingText').textContent =
+    `Hàng đợi ${pendingBatch.started_at} còn ${pendingBatch.names.length} món chưa xong: ${pendingBatch.names.join(', ')}`;
+}
+async function continueBatch() {
+  if (!pendingBatch) return;
+  try {
+    logOffset = 0;
+    clearConsoles();
+    await api('/api/run/batch', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(pendingBatch.body) });
+    document.getElementById('batchPending').style.display = 'none';
+  } catch (e) { alert(e.message); }
+}
+async function forgetBatch() {
+  await api('/api/batch/forget', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+  loadPendingBatch();
 }
 
 async function runBatch() {
@@ -2203,9 +2262,11 @@ async function loadOutputs() {
                 ${o.photogrammetry_engine ? `<span class="badge ${o.photogrammetry_engine === 'realityscan' ? 'running' : 'pending'}">${o.photogrammetry_engine === 'realityscan' ? 'RealityScan' : 'Metashape'}</span>` : ''}
                 ${o.qa_review ? `<span class="badge ${qaBadgeClass(o.qa_review.status)}" title="${(o.qa_review.summary_vi||'').replace(/"/g,'&quot;')}">AI ${o.qa_review.status} ${Number(o.qa_review.score).toFixed(1)}</span>` : ''}
                 ${o.supervisor ? `<span class="badge ${svVerdictClass(o.supervisor.verdict)}" title="${_escHtml(o.supervisor.summary)}">AI ${_escHtml(o.supervisor.verdict)}</span><span class="badge ${svApprovalClass(o.supervisor.human_approval)}">${svApprovalLabel(o.supervisor.human_approval)}</span>` : ''}
+                ${o.gate ? `<span class="badge ${o.gate.verdict === 'ok' ? 'done' : 'warn'}" title="${_escHtml([...(o.gate.reasons || []), ...(o.gate.notes || [])].join('\n'))}">${o.gate.verdict === 'ok' ? 'Đạt' : 'Cần xem lại'}</span>` : ''}
                 <span class="badge ${o.status === 'SUCCESS' ? 'done' : 'pending'}">${o.artifact_type}</span>
               </div>
             </div>
+            ${o.gate && o.gate.verdict !== 'ok' ? `<div class="hint" style="color:var(--warn);">${o.gate.reasons.map(_escHtml).join('<br>')}</div>` : ''}
             <div class="out-meta">
               <span>STL: ${o.faces ? o.faces.toLocaleString() + ' mặt' : '—'}</span>
               <span>GLB: ${o.glb_mb ? o.glb_mb + ' MB' : '—'}</span>
@@ -2405,7 +2466,7 @@ function renderBackupTable() {
       c.agisoft ? '<span class="badge running">Agisoft .psx</span>' : '',
       c.agent_resume ? '<span class="badge pending">Agent resume</span>' : '',
     ].filter(Boolean).join(' ');
-    const verBadge = p.is_latest
+    const verBadge = p.is_final ? '<span class="badge done" title="Theo bảng BAN_CHOT.md">BẢN CHỐT</span>' : p.is_latest
       ? '<span class="badge done">MỚI NHẤT</span>'
       : `<span class="badge pending">Bản cũ r${p.rev}</span>`;
     const fEsc = p.folder_name.replace(/'/g, "\\'");
@@ -2498,6 +2559,7 @@ function renderBackupProgress(st) {
           </div>
           <span style="font-family:monospace; color:var(--muted); flex-shrink:0;">${r.made_at_str ? 'làm ' + _escHtml(r.made_at_str) + ' · ' : ''}${r.backup_mb} MB · ${r.elapsed_sec}s</span>
         </div>
+        ${r.warning ? `<div class="hint" style="color:var(--err); padding-bottom:5px;">Cần xem: ${_escHtml(r.warning)}</div>` : ''}
       `;
     }).join('');
   } else {

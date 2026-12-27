@@ -1,12 +1,46 @@
 # NOW — đang làm gì (cập nhật trước mỗi lần SYNC → 2)
 
-Cập nhật: 2026-12-24
+Cập nhật: 2026-12-28
 
 ## Vừa xong
+- **Cổng chất lượng + hàng đợi qua đêm** trong tab Hàng loạt (`DECISIONS.md`), bật ở `config.local.yaml` của máy này. **Phải khởi động lại panel** mới có. Chưa chạy thật một đêm nhiều món. Bước tiếp: treo thử 3–5 món; nhận loại hiện vật trong tab Hàng loạt (chưa chọn loại thì vật mảnh vẫn dùng `birefnet-general`); cho AI xử lý riêng các món "Cần xem lại".
+- **Panel nối với tool mask mới (v4.1)** qua `mask_cli.py`, tự chọn model theo loại (`auto_mask.model: auto`, đang bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Vật mảnh dùng `sam2-auto`, không cần chấm tay. Bước tiếp: kho Git riêng cho tool mask rồi mới gỡ bản trong `tools\`.
+- **Panel nhìn ảnh để gợi ý loại hiện vật + model tool mask** khi bấm Quét (`recognize` trong config, bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Bước tiếp: đo trên món mới, đo model mask theo từng loại, thêm vào tab Hàng loạt.
+- **Gối 9167D-2100, dựng thử 2 bản** ở `thu_goi/9167D-2100/` cạnh thư mục tool: `ra_co_stl`, `ra_khong_stl`, ảnh `so_sanh_voi_mau.jpg`. Hai cách mới, **mặc định tắt**, preset `pillow` chưa đổi (`DECISIONS.md`).
+  Bước tiếp: thử two-shell trên goi-1, 1729-D534; báo NEEDS_REVIEW khi IoU thấp (goi-1 hỏng vẫn báo COMPLETED). **Chờ người dùng duyệt.**
+- **Mỗi hiện vật một bản chốt, tự đủ để sửa tiếp:** bảng ở `BAN_CHOT.md`. Đã gom dữ liệu còn thiếu vào bản chốt và mở thử toàn bộ project Metashape + file Blender. **Bản cũ chưa xóa, chờ người dùng đồng ý** (khoảng 58 GB).
+  Ghép "điểm tốt nhất của mọi bản" (so từng ô với ảnh gốc, chấm bằng nhóm ảnh riêng): chỉ **giỏ 181m-32** đáng ghép → đã dựng **r4** (`output_181m-32_metashape_r4_20261227` = r3 + chi tiết mặt ngoài phía đáy của r2,
+  script `work/cach_dung_r4/`, ảnh `so_sanh_r3_r4/`): vùng ghép khớp ảnh 0,551 → 0,617, chỗ khác giữ nguyên. **Chờ người dùng duyệt r4.** Các món khác bản chốt đã hơn hoặc ngang mọi bản cũ.
+- **Gói sao lưu "Bản cuối, sửa được" (`final_edit`)** thay gói "Lưu trữ đầy đủ": có ảnh gốc, `.psx`, Blender, dữ liệu nguồn; mặc định chọn bản theo `BAN_CHOT.md`. Đã xuất, khôi phục và sửa thử giỏ r4 + lược r6.
+  Cả 29 hiện vật khoảng 83 GB (11 món trong bảng khoảng 40 GB). Chưa sao lưu thật món nào: **chờ người dùng chọn ổ đích**. Sao lưu và kiểm tra xong mới bàn xóa bản cũ.
+  Còn lại: project của 1183-M1028 trỏ tới 96 ảnh ngoài thư mục output (gói sẽ báo "Cần xem"); chạy `python -m core.agisoft_export` cho nó trước khi sao lưu.
+  `*_polish.blend` của vật có texture 2 trang (181m-32, 1108-M.953, 8393N-101): tool đã sửa để tô được cả 2 trang, nhưng file cũ phải tạo lại (`python -m core.blender_polish build <output> --overwrite`); mới làm cho 2 bản gùi trong thư mục thử.
+  Khoảng 15 project gộp nhiều tư thế xuất trước 2026-12-27 có thể thiếu mask của tư thế 2 trong khung gộp (`DECISIONS.md`), chưa sửa.
+- **Thử bố cục "mỗi hiện vật một thư mục"** (`core/artifact_folder.py`, `DECISIONS.md`): gùi 1108-M.953 (r5 + p1) xếp ở `hien_vat_thu/` cạnh thư mục tool, mở và sửa được. Panel chưa đổi. Bước tiếp: tùy chọn nơi lưu trong panel, dựng thử một món nhỏ.
+- **Lô 2 món `25-12`: giỏ mây 181m-32 và dao 6700-kl859** (panel tự đề xuất SAI loại cho cả hai; loại đúng: giỏ = `fine-detail`, dao = `thin-long`):
+  - **Giỏ 181m-32** (có STL): bản dựng bằng tool là **r3** (`output_181m-32_metashape_r3_20261226`), bản chốt đề xuất là r4 ghép (xem trên). r1 lệch xoay 8,7°; r2 mờ và loang màu trong lòng (người dùng báo).
+    r3 = `registration.axisym_tiepoint_azimuth` + mask bớt viền trắng + 4 khóa `multiface.rigid_focus_masks / rigid_even_photos / rigid_weave_gaps / rigid_glb_blender`
+    + GLB 8K (nhám 1.0, không phản chiếu, không AO vì ảnh đã có bóng thật); đủ trong `ui_run_config.yaml` của r3. Còn lại: STL bịt kẽ đan (dải đan thưa sát dưới vành còn lem tối, ảnh
+    `so_sanh_r2_r3/sat_vanh_anh_r2_r3.jpg`) và thiếu sợi mây lỏng ở vành. 
+    Bước tiếp: thử 4 khóa này trên ≥ 2 vật lòng sâu nữa rồi quyết bật mặc định.
+  - **Dao 6700-kl859** (chỉ có ảnh; lưỡi 230 mm tính từ mặt khâu tới đầu móc → cả dao 606,5 mm): bản mới nhất là **r5** (`output_6700-kl859_metashape_r5_20261226`)
+    = r4 (lỗ thông Ø 5,7 mm ở gốc lưỡi, sáng hơn 1,39 lần, lưỡi nét hơn) + dựng lại 4 cm đầu móc: r3/r4 bị răng cưa, tấm móc bo tròn và hụt 1–2 mm vì mask AI cắt cụt.
+    Làm tay cho riêng dao này, script ở `work/cach_dung_r5/` (tự đủ, không cần r3, r4 nữa; xem `HUONG_DAN_SUA.md` trong output), **chưa có trong panel**: panel dựng lại sẽ ra như r3.
+    Ảnh so sánh `so_sanh_r4_r5/` (r5), `so_sanh_r3_r4/` (r4). **Người dùng đã chốt r5 là bản cuối (2026-12-27).**
+    r3 (`output_6700-kl859_metashape_r3_20261226`): khóa
+    `multiface.photo_only_rigid_dots_per_pose`. r1 vỡ, r2 cụt tấm móc: không dùng. Lưới dựng từ viền ảnh nên rãnh nứt trên cán chỉ có trong texture.
+  - Cả hai khóa đang **tắt mặc định** (`DECISIONS.md`). Auto-QA chưa chạy cho 2 món này (hết lượt Gemini trong ngày). **Chờ người dùng duyệt.**
+- **Góc nhìn ban đầu chuẩn cho mọi hiện vật** (`core/view_orient.py`, bật mặc định; `DECISIONS.md`, `README.md`): tự căn thẳng + AI chọn mặt trước, chiều đứng;
+  ảnh `qa_goc_nhin.png` trong output. Output cũ chưa đổi; muốn đổi: `python -m core.view_orient output_X --evaluate`.
+- **Lô 3 khăn thêu 2 mặt `25-12`** (12895D-2576 hoa sen, 8211D-1923(1) "Hạnh Phúc", 8211D-1923(2) "Ngày Mai"; có STL): bản tốt nhất là **r2**
+  (`output_*_metashape_r2_20261225`). r1 có mảng sáng tối loang trên vải (cả 3) và vệt đúp ở khung xanh (8211D-1923(1) mặt A), Auto-QA không bắt được. r2 sửa bằng khóa mới
+  `multiface.thin_even_shading` (`core/photo_shading.py`, `DECISIONS.md`), **mặc định đang tắt**: panel chạy khăn mới vẫn ra như r1 cho tới khi bật trong config.
+  Ảnh so sánh: `so_sanh_r1_r2/` trong từng output. r2 chưa chạy Auto-QA. Còn lại: 8211D-1923(1) mép tua có vệt tối hẹp ở góc trên trái mặt A (có cả ở r1). Đã đặt lại trục xem GLB + view OBJ
+  theo yêu cầu (hoa sen xoay 90°, "Hạnh Phúc" 180°, cả 3 căn thẳng theo mép; khóa `web_glb_deskew` + `web_glb_turn_deg` trong `ui_run_config.yaml` từng món). **Chờ người dùng duyệt r2.**
 - **Ca nhôm khắc chữ 7075/KL.1234** (`file3d/24-12/coc sat`, `output_7075_KL.1234_metashape_r4_20261224`, preset mới `metal` "Kim loại sáng"): r4 là bản tốt nhất
   (r3 nứt miệng, quai thừa mảng, đáy sứt; ảnh so sánh `so_sanh_r3_r4/`). **Kích thước là số tạm** (94,8 mm gồm quai, suy từ đường kính 70 mm): chờ số đo thật.
   Còn lại: vết lõm nhẹ trong lòng dưới viền cạnh quai, vài vụn nhỏ cuối quai; nửa dưới lòng cốc là nội suy. Preset `metal` chưa chạy trọn từ đầu (r4 dùng lại ghép ảnh + độ sâu).
-  Đừng xóa output r2, r3 của ca này: project r4 còn trỏ tới ảnh trong đó.
+  Project r4 đã trỏ về ảnh trong chính nó (2026-12-27), không cần r2, r3 nữa.
 - **Áo len móc trên manocanh 1582-D387** (`output_1582-D387_metashape_r4_20261222`, photo-only-rigid, preset `mannequin`): r4 là bản tốt nhất (r2 hỏng gấu áo, r3 bóng như nhựa).
   Preset manocanh nay tự dựng đứng + cắt trụ (`core/mannequin_frame.py`, `DECISIONS.md`). **Kích thước đang là số tạm** (758 mm từ cổ manocanh đến
   đầu ngón tay): chờ số đo thật. Còn lại: vệt vàng nhỏ dưới gấu sau, mặt trước còn tối hơn mặt sau.
@@ -15,7 +49,12 @@ Cập nhật: 2026-12-24
   bỏ cân màu, diềm kiểu kim loại (`thin_rim_mode: metal`), GLB lì kim loại 0 / nhám 0,75 cho nghiệm thu bảo tàng, không nướng normal map
   (chi tiết `DECISIONS.md`). Chữ khắc mặt A nét gần gấp đôi r5. Ảnh so sánh: `so_sanh_r5_r6/` trong output. Bản trình bày ánh kim nhẹ:
   `*_kimloai0.2.glb`. Hồ sơ nghiệm thu cần ghi: diềm là phục dựng, độ dày là ước tính (nên đo thước kẹp).
-- Gùi 1108-M.953: đã có r1–r5 + p1, **người dùng chưa chọn bản chốt**.
+- Gùi 1108-M.953: **người dùng chốt giữ 2 bản (2026-12-27)**: **r5** (tốt nhất từ scan, bản chính) và **p1** (từ ảnh thuần; thủng đáy, quai có mảng đen nhưng đúng vị trí hơn).
+  p1 nay có project Metashape + 381 ảnh như r5. Sửa lỗi `ms_export_project.py`: chunk "Gộp các tư thế" chỉ dùng mask của tư thế đầu (đã sửa sẵn trong project r5, p1);
+  **project nhiều tư thế xuất trước 2026-12-27 của các món khác chưa sửa** → tô lại màu trong chunk gộp có thể lem nền.
+  Thư mục `model-photo/` trong r5 là bản chép của r5, không phải p1. `file3d/21-12(fix)/old_Son` không phải do tool này làm: không tính, không đụng.
+- **Trước khi sao lưu thật:** 8393N-101 đang trỏ bản chưa sửa nắp, bản sửa ở `file3d/8393N-101/hau_ky`; tab Sao lưu không thấy các món dựng tay trong `file3d`
+  (1610-D.415, 2594-D.1399, 7897-S.407); 18 món một bản chưa so với ảnh gốc (1183-M1028, 2296D1101 chưa có ghi đánh giá). **Chờ người dùng đồng ý làm.**
 - Ma-nơ-canh + khăn 1585-D.390: đã chẩn đoán; kế hoạch (sửa mask DSC04302/DSC04308 có sao lưu, dựng lại từ depth map, bật
   volumetric masks, tắt interpolation) **chờ người dùng duyệt**.
 - **Tính năng Export Backup đầu ra hiện vật (`core/backup_export.py`, `core/blender_polish.py`, `blender_scripts/blender_build_polish_workspace.py`, `app_ui.py`, `ui/index.html`, `5.sao_luu_du_an.bat`, `tests/test_backup_export.py`)**: tự quét tất cả `output_*`, gom phiên bản mới nhất, lọc bỏ `jpg/`, `input/`, `model/`, `_agisoft_backup/`, `_versions/` và file tạm trung gian. Bổ sung gói mặc định **`post_edit` ("Hậu kỳ sẵn sàng")** giữ đủ `GLB` + `View OBJ` + `Master *_textured.obj/.mtl/.png` 8K + `*_polish.blend` + `work/polish/` + `tex_pose_*.png` để chuyển sang máy mới làm tiếp Tab Hậu kỳ & Blender 1-click không cần input gốc; tự động nén nhanh mức 1 cho file text `.obj/.mtl/.json` (giữ `ZIP_STORED` cho ảnh/GLB/blend), tự chuẩn hóa `*_reexport_after_polish.bat` sang đường dẫn tương đối `%~dp0`, và lưu đường dẫn ảnh tương đối cho `*_polish.blend` tạo mới. Có tab **Sao lưu** riêng trên Web Panel (chạy nền 0% GPU) và file chạy nhanh `5.sao_luu_du_an.bat`. Cột **Ngày làm** (ngày giờ dựng xong + thời gian chạy, lấy từ `report.json`), ghi kèm trong `BACKUP_MANIFEST.json` / `BACKUP_INDEX.json`.

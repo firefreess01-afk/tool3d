@@ -63,6 +63,8 @@ File .blend nay da duoc cai san:
 4. LUU ANH & XUAT LAI GLB / OBJ TU DONG:
    - Dua chuot sang khung anh ben trai (Image Editor) -> nhan [Alt + S]
      (hoac menu Image -> Save) de luu file anh 8K da sua!
+   - Vat co 2 trang anh: luu ca 01_Blended_Edit va 01_Blended_Edit_Trang2
+     (menu Image -> Save All Images).
    - Dong Blender.
    - Bam nut "Xuat lai GLB/OBJ sau khi sua Blender" tren Control Panel
      (hoac chay file *_reexport_after_polish.bat ngay trong thu muc output).
@@ -79,6 +81,10 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build Blender 5.x Texture Paint polish workspace")
     parser.add_argument("--master-obj", required=True, help="Master STL-exact OBJ (with single-page Shared UV)")
     parser.add_argument("--edit-tex", required=True, help="Editable 8K PNG canvas path (will be linked externally)")
+    parser.add_argument(
+        "--page-tex", action="append", default=[],
+        help="Multi-page Master: 'image name in the MTL=canvas.png', main page first (repeatable)",
+    )
     parser.add_argument("--out-blend", required=True, help="Output .blend workspace path")
     parser.add_argument("--target-faces", type=int, default=250000)
     parser.add_argument(
@@ -114,6 +120,17 @@ def _import_obj(obj_path: Path):
         _select_only(new_meshes, active=new_meshes[0])
         bpy.ops.object.join()
     return new_meshes[0]
+
+
+def _page_of(material, page_names: list[str]) -> int:
+    """Index of the texture page an imported OBJ material uses (0 when it has no known image)."""
+    if material is not None and material.use_nodes:
+        for node in material.node_tree.nodes:
+            if node.type == "TEX_IMAGE" and node.image is not None:
+                name = Path(bpy.path.abspath(node.image.filepath)).name.lower()
+                if name in page_names:
+                    return page_names.index(name)
+    return 0
 
 
 def _setup_texture_paint_ui(obj, edit_img, clone_img_count: int) -> None:
@@ -242,6 +259,12 @@ def main() -> int:
     final_faces = len(art_obj.data.polygons)
     print(f"[BLENDER POLISH] Polish mesh ready: {final_faces:,} faces (100% Master UV preserved).", flush=True)
 
+    # Which texture page each imported material shows, before the materials are dropped
+    page_specs = [spec.split("=", 1) for spec in args.page_tex]
+    page_names = [name.lower() for name, _ in page_specs]
+    slot_page = [_page_of(slot.material, page_names) for slot in art_obj.material_slots]
+    face_page = [slot_page[p.material_index] if p.material_index < len(slot_page) else 0 for p in art_obj.data.polygons]
+
     # Clear imported materials & purge unused orphan images from OBJ import
     art_obj.data.materials.clear()
     for im in list(bpy.data.images):
@@ -299,6 +322,26 @@ def main() -> int:
         print(f"[BLENDER POLISH] Loaded Clone Slot #{pose_slot_count}: {p_img.name} ({p_img.size[0]}x{p_img.size[1]})", flush=True)
 
     art_obj.data.materials.append(mat)
+
+    # One more material per extra page, same look; Texture Paint (mode MATERIAL) follows the face's material
+    for k, (_, canvas) in enumerate(page_specs[1:], start=2):
+        page_mat = mat.copy()
+        page_mat.name = f"Polish_Trang{k}"
+        page_img = bpy.data.images.load(str(Path(canvas).resolve()), check_existing=False)
+        page_img.name = f"01_Blended_Edit_Trang{k}"
+        page_img.colorspace_settings.name = "sRGB"
+        nodes = page_mat.node_tree.nodes
+        for node in [n for n in nodes if n.type == "TEX_IMAGE" and n.name != edit_node.name]:
+            nodes.remove(node)  # per-pose clone sources belong to page 1
+        nodes[edit_node.name].image = page_img
+        nodes.active = nodes[edit_node.name]
+        art_obj.data.materials.append(page_mat)
+        loaded_slots.append(page_img.name)
+    if len(page_specs) > 1:
+        art_obj.data.polygons.foreach_set("material_index", face_page)
+        art_obj.data.update()
+        print(f"[BLENDER POLISH] {len(page_specs)} texture pages, faces per page: "
+              f"{[face_page.count(k) for k in range(len(page_specs))]}", flush=True)
 
     # Refresh texture paint slots so active=0 (01_Blended_Edit) and clone=1 (02_Pose1_Top)
     try:

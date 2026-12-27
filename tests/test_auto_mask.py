@@ -1,3 +1,4 @@
+import json
 import subprocess
 from pathlib import Path
 
@@ -192,3 +193,73 @@ def test_cli_rigid_gets_auto_masks(tmp_path, monkeypatch):
                    "--out", str(tmp_path / "out"), "--no-hitl"])
     assert rc == 0
     assert seen["masks_dir"] == (tmp_path / "obj" / "mask").resolve()
+
+
+def test_tool_with_its_own_command_file_is_called_through_it(tmp_path):
+    tool = _fake_tool(tmp_path)
+    assert am.tool_command(tool / "py.exe", tool)[2:] == [str(am.RUNNER), "--tool-dir", str(tool)]
+    _touch(tool / "mask_cli.py")
+    assert am.tool_command(tool / "py.exe", tool)[2:] == [str(tool / "mask_cli.py")]
+    _touch(tmp_path / "jpg" / "A.jpg")
+    calls: list = []
+    assert am.ensure_masks_for_dir(tmp_path / "jpg", None, _cfg(tool), tmp_path / "w", runner=_fake_runner(calls))
+    assert calls[0][2] == str(tool / "mask_cli.py") and "--tool-dir" not in calls[0]
+
+
+def test_wrong_configured_path_never_falls_back_to_the_bundled_copy(tmp_path, monkeypatch):
+    monkeypatch.setattr(am, "BUNDLED_TOOL_DIR", _fake_tool(tmp_path))
+    py, _, why = am.tool_python({"tool_dir": str(tmp_path / "gone")})
+    assert py is None and "gone" in why
+    assert am.tool_python({"tool_dir": ""})[0] is not None
+
+
+@pytest.mark.parametrize("preset, level, want", [
+    ("flat-2side", 10, "birefnet-table"), ("flat-2side", 230, "birefnet-general"),
+    ("pillow", 10, "birefnet-general"), (None, 10, "birefnet-general"),
+])
+def test_auto_model_follows_category_and_table(tmp_path, preset, level, want):
+    from PIL import Image
+
+    (tmp_path / "jpg").mkdir()
+    for i in range(4):
+        Image.new("RGB", (300, 200), (level,) * 3).save(tmp_path / "jpg" / f"{i}.jpg")
+    calls: list = []
+    cfg = {**_cfg(_fake_tool(tmp_path), model="auto"), "artifact_preset": preset}
+    am.ensure_masks_for_dir(tmp_path / "jpg", None, cfg, tmp_path / "w", runner=_fake_runner(calls))
+    assert calls[0][calls[0].index("--model") + 1] == want
+
+
+def _sam2_runner(calls, models, seeds=True):
+    """Fake tool: answers --info, and reports no_seed for sam2-auto when `seeds` is False."""
+    fake = _fake_runner(calls)
+
+    def run(cmd):
+        if "--info" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({"api": 1, "models": models}) + "\n")
+        if "sam2-auto" in cmd and not seeds:
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, stdout='{"done": 0, "total": 1, "errors": 1, "reason": "no_seed"}\n')
+        return fake(cmd)
+    return run
+
+
+@pytest.mark.parametrize("models, seeds, want", [
+    (["birefnet-general", "sam2-auto"], True, ["sam2-auto"]),
+    (["birefnet-general"], True, ["birefnet-general"]),
+    (["birefnet-general", "sam2-auto"], False, ["sam2-auto", "birefnet-general"]),
+])
+def test_thin_objects_use_sam2_and_say_so_when_they_cannot(tmp_path, models, seeds, want):
+    tool = _fake_tool(tmp_path)
+    _touch(tool / "mask_cli.py")
+    (tmp_path / "jpg").mkdir()
+    from PIL import Image
+
+    Image.new("RGB", (300, 200), (230,) * 3).save(tmp_path / "jpg" / "A.jpg")
+    calls: list = []
+    logs: list[str] = []
+    cfg = {**_cfg(tool, model="auto"), "artifact_preset": "thin-long"}
+    md = am.ensure_masks_for_dir(tmp_path / "jpg", None, cfg, tmp_path / "w", log=logs.append,
+                                 runner=_sam2_runner(calls, models, seeds))
+    assert md is not None
+    assert [c[c.index("--model") + 1] for c in calls] == want
+    assert any("xem lại mask" in x for x in logs) == (want != ["sam2-auto"])

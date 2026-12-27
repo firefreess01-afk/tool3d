@@ -15,7 +15,7 @@ Hệ thống tự động hóa bắn màu texture photogrammetry theo kiến tr�
 | 2 | `2.mask_tach_nen_anh.bat` | **Mask** | Tạo mask tay cho ảnh. Bỏ qua được: bước 3 tự tạo mask còn thiếu |
 | 3 | `3.render_dung_3d.bat` | **Render** | Mở Control Panel (http://127.0.0.1:8765), dựng 3D bằng Metashape + Blender |
 | 4 | `4.render_xuat_lai_sau_blender.bat` | **Render** | Sau khi chỉnh tay `*_polish.blend` trong Blender: xuất lại GLB/OBJ/PNG |
-| 5 | `5.sao_luu_du_an.bat` | **Backup** | Xuất backup gọn các thư mục `output_*` sang Google Drive / ổ ngoài (~95% nhẹ hơn) |
+| 5 | `5.sao_luu_du_an.bat` | **Backup** | Xuất backup gọn các thư mục `output_*` sang Google Drive / ổ ngoài. Lưu trữ lâu dài: gói 4 "Bản cuối, sửa được" (kèm ảnh gốc) |
 | 9 | `9.dong_bo_giua_cac_may.bat` | Phát triển | 1 = đến máy này (pull) · 2 = rời máy (commit + push) |
 
 Ít dùng, nằm trong `tien_ich\`: `chon_app_de_cai.bat` (tick từng app để cài/sửa),
@@ -174,9 +174,12 @@ Sửa độ dày / kiểu mép sau khi dựng (Panel: tab Hậu kỳ → "Độ 
 # mép: --edge-round R (mm) + --edge-ratio (mép/thân: <1 mỏng dần, >1 gấp mép như khăn)
 .\.venv\Scripts\python.exe -m core.thin_sheet_fix "output_X" --thickness 0.8 --edge-round 2 --edge-ratio 0.2 --rim auto
 ```
-GLB/OBJ xem 360° của tấm mỏng được **dựng đứng theo chiều đọc của texture** (thiệp dọc không bị nằm ngang). Đổi hướng tay:
+### Góc nhìn ban đầu của GLB / view OBJ (mọi loại hiện vật)
+Cuối mỗi lần dựng, tool tự **căn thẳng** (tấm mỏng theo 4 mép, vật đứng theo đáy phẳng) rồi nhờ AI của tab Auto-QA chọn **mặt trước và chiều đứng**.
+Xem kết quả ở `qa_goc_nhin.png` trong output; log ghi `[GocNhin] CẦN XEM LẠI` nếu chưa có AI, hết quota hoặc các lượt trả lời không thống nhất.
+OBJ master luôn giữ tọa độ STL. Cần chỉnh tay (được nhớ cho các lần xuất lại):
 ```powershell
-.\.venv\Scripts\python.exe -m core.obj_view_export "output_X\X_textured.glb" --up portrait --turn 90   # up: auto|texture|portrait|landscape
+.\.venv\Scripts\python.exe -m core.view_orient "output_X" --turn 90     # xoay theo chiều kim đồng hồ; --flip: đổi mặt trước; --evaluate: đánh giá lại
 ```
 
 ### 9. Làm nét / sửa texture sau khi dựng
@@ -195,12 +198,17 @@ GLB/OBJ xem 360° của tấm mỏng được **dựng đứng theo chiều đ�
 ```
 Sau khi sửa texture: xuất lại GLB + OBJ 360° bằng `python -m core.blender_polish reexport output_X` (hoặc nút Panel).
 
+Gom một output về dạng "mỗi hiện vật một thư mục" (thử nghiệm; chép sang chỗ mới, output cũ giữ nguyên):
+`python -m core.artifact_folder output_X --source <thư mục có jpg, mask, stl> --to <thư mục cha> --name r5_scan`.
+
 ### 10. Đóng gói source để lưu trữ / sửa tiếp (Drive)
 Output trông 7–10 GB vì ảnh được hardlink 3 lần (`jpg/`, `work/auto_poses/`, `work/joint_input/`) — trên đĩa không tốn thêm nhưng Drive tải lên mỗi bản. Gói zip lưu mỗi file 1 lần (dự án Metashape, ảnh, Blender, texture 8K, backup):
 ```powershell
 .\.venv\Scripts\python.exe -m core.source_pack "output_X" --to "G:\My Drive\3D\source" [--slim]   # --slim bỏ backup
 .\.venv\Scripts\python.exe -m core.source_pack --restore "X_source.zip" [--into <thư mục>]      # dựng lại hardlink + .bat
 ```
+Nhiều hiện vật một lượt: tab Sao lưu (hoặc `5.sao_luu_du_an.bat`), gói "Bản cuối, sửa được": lọc bỏ file trung gian, chọn sẵn bản theo `BAN_CHOT.md`. Khôi phục cùng lệnh `--restore` ở trên.
+
 Gửi người khác xem: dùng file `*_textured.glb` (tự chứa màu). OBJ cần kèm `.mtl` + ảnh và phải đồng bộ xong mới có màu.
 
 ---

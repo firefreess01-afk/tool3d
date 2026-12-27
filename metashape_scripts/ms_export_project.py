@@ -51,6 +51,15 @@ def _save(doc, path: str | None = None) -> None:
             doc.save()
 
 
+def _unique_names(photo_map: dict[str, str]) -> dict[str, str]:
+    """{source file name: new path} for names that occur once. Metashape stores relative photo paths,
+    so a work project copied from another output folder points to places that do not exist."""
+    names: dict[str, list[str]] = {}
+    for src, dst in photo_map.items():
+        names.setdefault(os.path.basename(src), []).append(dst)
+    return {n: d[0] for n, d in names.items() if len(d) == 1}
+
+
 def _prepare_chunk(chunk, spec: dict, photo_map: dict[str, str]) -> dict:
     """Transform to STL mm, re-link photos, disable rejected cameras."""
     chunk.label = spec["label"]
@@ -59,9 +68,13 @@ def _prepare_chunk(chunk, spec: dict, photo_map: dict[str, str]) -> dict:
 
     bad = set(spec.get("bad_cameras") or [])
     relinked = missing = disabled = 0
+    by_name = _unique_names(photo_map)
     for cam in chunk.cameras:
         if cam.photo is not None and cam.photo.path:
-            new_p = photo_map.get(_norm(cam.photo.path))
+            key = _norm(cam.photo.path)
+            new_p = photo_map.get(key)
+            if new_p is None:
+                new_p = by_name.get(os.path.basename(key))
             if new_p:
                 cam.photo.path = new_p
                 relinked += 1
@@ -95,6 +108,26 @@ def _prepare_chunk(chunk, spec: dict, photo_map: dict[str, str]) -> dict:
     }
 
 
+def join_mask_sets(chunk) -> int:
+    """`mergeChunks` keeps one mask set per source chunk and only the first is active, so the other
+    poses' photos look unmasked (background bleeds in when texturing again). Copy every mask into the
+    active set. Returns how many cameras still have no mask although some set has one."""
+    sets = list(getattr(chunk, "mask_sets", None) or [])
+    if len(sets) < 2:
+        return 0
+    left = 0
+    for cam in chunk.cameras:
+        if cam.mask:
+            continue
+        mask = next((s[cam] for s in sets if cam in s.keys()), None)
+        if mask is None:
+            continue
+        cam.mask = mask
+        left += 0 if cam.mask else 1
+    print(f"[MS] Joined {len(sets)} mask sets: {sum(1 for c in chunk.cameras if c.mask)}/{len(chunk.cameras)} cameras masked", flush=True)
+    return left
+
+
 def _merge(doc, chunks: list) -> "Metashape.Chunk":
     keys = [c.key for c in chunks]
     attempts = [
@@ -114,6 +147,8 @@ def _merge(doc, chunks: list) -> "Metashape.Chunk":
     merged = doc.chunks[-1]
     merged.label = "Gộp các tư thế"
     merged.crs = None
+    if join_mask_sets(merged):
+        print("[WARN] Merged chunk: some photos lost their mask; texture again from the per-pose chunks", flush=True)
     print(f"[MS] Merged {len(chunks)} chunks -> '{merged.label}' ({len(merged.cameras)} cameras)", flush=True)
     return merged
 

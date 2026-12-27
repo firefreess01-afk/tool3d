@@ -138,11 +138,17 @@ def compute_vertex_visibility_weights(
     verts: np.ndarray,
     normals: np.ndarray,
     camera_centers: np.ndarray | None = None,
+    occlusion_tris: np.ndarray | None = None,
 ) -> np.ndarray:
     """Compute per-vertex best viewing-angle score in [0, 1] from pose camera centers.
 
     Vertices facing the pose's cameras directly get score ~1.0; vertices facing away
     (resting on table / hidden side) get score ~0.0.
+
+    `occlusion_tris`: mesh triangles; a camera only counts for the vertices it reaches with a free
+    line of sight. Without it the belly of a pillow counts as seen through its own wide flange.
+    Surfaces turned away from the mean camera direction never count: the table (not in the mesh)
+    hides them even when a low camera has a free line under the flange.
     """
     if camera_centers is None or len(camera_centers) == 0:
         return np.ones(len(verts), dtype=np.float64)
@@ -153,13 +159,38 @@ def compute_vertex_visibility_weights(
         step = max(1, len(cams) // 24)
         cams = cams[::step]
 
+    caster = None
+    if occlusion_tris is not None and len(occlusion_tris) > 0:
+        from core.raycast_camera import MeshRaycaster
+
+        # Cast in a unit-size centred frame: Metashape units can be tiny, embree is float32
+        origin = verts.mean(axis=0)
+        size = max(float(np.linalg.norm(np.ptp(verts, axis=0))), 1e-12)
+        verts_n = (verts - origin) / size
+        caster = MeshRaycaster()
+        caster.add_mesh(verts_n, occlusion_tris)
+
     best_cos = np.zeros(len(verts), dtype=np.float64)
     for cam_pos in cams:
         v_dir = cam_pos[None, :] - verts
         dist = np.linalg.norm(v_dir, axis=1, keepdims=True)
         v_unit = v_dir / np.where(dist > 1e-12, dist, 1.0)
         cos_theta = np.sum(normals * v_unit, axis=1)
+        if caster is not None:
+            cand = np.where(cos_theta > best_cos)[0]  # only rays that could raise the score
+            if len(cand) == 0:
+                continue
+            cam_n = (cam_pos - origin) / size
+            to_v = verts_n[cand] - cam_n
+            t_v = np.linalg.norm(to_v, axis=1)
+            hit = caster.cast(np.broadcast_to(cam_n, to_v.shape), to_v / t_v[:, None])
+            blocked = hit["t_hit"] < t_v - 0.003  # 0.3 % of the diagonal: thinner than any flange gap
+            cos_theta[cand[blocked]] = 0.0
         best_cos = np.maximum(best_cos, np.clip(cos_theta, 0.0, 1.0))
+
+    if caster is not None:
+        up = np.mean(np.asarray(camera_centers, dtype=np.float64), axis=0) - origin
+        best_cos[normals @ (up / max(float(np.linalg.norm(up)), 1e-12)) < -0.2] = 0.0
 
     return best_cos
 
@@ -277,6 +308,7 @@ def warp_mesh_nonrigid_tps(
     cameras_json_path: Path | None = None,
     eroded_masks_dir: Path | None = None,
     logger: logging.Logger | None = None,
+    occlusion_visibility: bool = False,
 ) -> dict[str, Any]:
     """Warp `master_with_uv.obj` smoothly onto pose k's deformed `rough_mesh_k.obj` via 3D TPS.
 
@@ -315,7 +347,9 @@ def warp_mesh_nonrigid_tps(
     tri_idx = _parse_obj_triangle_indices(template_lines, len(verts_curr))
     rigid_normals = _estimate_vertex_normals_from_tris(verts_rigid, tri_idx)
     if camera_centers_ms is not None and len(camera_centers_ms) > 0:
-        vis_rigid = compute_vertex_visibility_weights(verts_rigid, rigid_normals, camera_centers_ms)
+        vis_rigid = compute_vertex_visibility_weights(
+            verts_rigid, rigid_normals, camera_centers_ms, tri_idx if occlusion_visibility else None
+        )
         vis_indices = np.where(vis_rigid > 0.25)[0]
         if len(vis_indices) < max(100, num_anchors):
             vis_indices = np.arange(len(verts_rigid), dtype=np.int64)
@@ -465,7 +499,9 @@ def warp_mesh_nonrigid_tps(
     deform_mag_mm = np.linalg.norm(deform_vec_ms, axis=1) / max(scale_stl_to_ms, 1e-12)
 
     warped_normals = _estimate_vertex_normals_from_tris(verts_curr, tri_idx)
-    vis_weight = compute_vertex_visibility_weights(verts_curr, warped_normals, camera_centers_ms)
+    vis_weight = compute_vertex_visibility_weights(
+        verts_curr, warped_normals, camera_centers_ms, tri_idx if occlusion_visibility else None
+    )
 
     # Write warped OBJ with 100% verbatim Shared UV lines!
     write_obj_with_new_vertices(

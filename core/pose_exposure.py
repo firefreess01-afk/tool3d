@@ -79,9 +79,9 @@ def solve_pose_gains(
 def apply_to_image(src: Path, dst: Path, gain: float, wb_rgb: list[float], quality: int = 95) -> None:
     with Image.open(src) as im:
         exif = im.info.get("exif")
-        arr = np.asarray(im.convert("RGB"), dtype=np.float32)
-    arr = arr * (gain * np.asarray(wb_rgb, dtype=np.float32))[None, None, :]
-    out = Image.fromarray(np.clip(arr + 0.5, 0, 255).astype(np.uint8))
+        levels = np.arange(256, dtype=np.float32)
+        lut = [int(x) for k in wb_rgb for x in np.clip(levels * np.float32(gain * k) + 0.5, 0, 255)]
+        out = im.convert("RGB").point(lut)
     dst.parent.mkdir(parents=True, exist_ok=True)
     kw: dict[str, Any] = {"quality": quality, "subsampling": 0}
     if exif:

@@ -8,15 +8,24 @@ Chi tiết lệnh chạy: `README.md`. Lịch sử cũ: `HANDOFF.md` (dài, ch�
  ảnh chụp ──► tools/Batch_AI_…  ──► mask ──►  [1] Kiểm tra STL        core/stl_inspector.py
             (rembg + BiRefNet,                [2] Align ảnh           metashape_scripts/ms_align_and_rough.py
              .venv riêng, GPU)                [3] Đăng ký STL ↔ ảnh   core/registration.py, cloudcompare.py, silhouette_qa.py
+                                                  xoay quanh trục    core/axisym_tiepoints.py (thử nghiệm)
                                               [4] UV + texture        metashape_scripts/ms_project_texture.py
+                                                  che vùng mất nét   core/photo_focus.py (vật cứng có STL, thử nghiệm)
                                               [5] Xác minh + xuất     core/obj_transform.py, real_qa.py
                                               [6] Polish / web GLB    blender_scripts/*, core/blender_polish.py
+                                                  góc nhìn ban đầu   core/view_orient.py (mọi luồng xuất GLB đi qua finalize_view_outputs)
+                                                  xếp thư mục        core/artifact_folder.py (mỗi hiện vật một thư mục, thử nghiệm)
                                               ── QA: Auto-QA (Gemini | Ollama) core/auto_qa_agent.py; Supervisor core/claude_supervisor.py
 ```
-- Harness gọi tool mask qua `core/auto_mask.py` → `tools/auto_mask_runner.py` (subprocess, không import).
+- Harness gọi tool mask qua `core/auto_mask.py` → `mask_cli.py` nằm trong tool mask (v4.1 trở lên); bản cũ: `tools/auto_mask_runner.py`. Vật mảnh: model `sam2-auto` (`core/sam2_auto.py` của tool mask). Luôn là subprocess, không import.
+- Kiểm chất lượng: `core/state.py` và `main.py` gọi `core/quality_gate.py` (dừng sớm, chấm cuối), số đo từ `core/photo_check.py`. Hàng đợi của panel: `_batch_worker` trong `app_ui.py` + `core/night_queue.py` (`batch_queue.json`).
+- Gợi ý loại từ ảnh (thử nghiệm): `core/artifact_recognizer.py` → `tools/recognize_runner.py` (subprocess, Python có torch ở `recognize.python`).
 - Điều phối: `core/orchestrator.py` (chuẩn), `core/multiface_orchestrator.py` (nhiều mặt),
   `core/stl_free_orchestrator.py` (không STL; túi vải 2 phom → `core/cloth_bag/pipeline.py` +
-  `metashape_scripts/ms_cloth_bag.py`). Batch: `core/batch_manager.py`. Panel: `app_ui.py` + `ui/`.
+  `metashape_scripts/ms_cloth_bag.py`; vật tối trên bàn xoay có chấm → `core/pose_dots_align.py` =
+  `dot_resection.py` + `object_motion.py` + `ms_known_cameras.py`, thử nghiệm;
+  gối, thử nghiệm: có STL → `core/soft_flip_register.py` + `cloth_arap.py` + `openwork_clean.py`, không STL → `core/soft_two_shell.py`,
+  cả hai dùng `ms_background_align.py`). Batch: `core/batch_manager.py`. Panel: `app_ui.py` + `ui/`.
 
 ## Ranh giới môi trường
 | Thành phần | Chạy bằng | Giao tiếp |

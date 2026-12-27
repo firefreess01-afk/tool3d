@@ -10,7 +10,9 @@ the Blender polish file (relative `//` paths) and the re-export `.bat` all work 
 
     python -m core.source_pack <output_dir> [--to D:\\Drive\\packs] [--slim]
     python -m core.source_pack --restore <pack.zip> [--into <parent_dir>]
+    python -m core.source_pack --restore <folder>       (folder copied by the "final_edit" backup)
 
+`core/backup_final.py` builds on this for the backup tab: same stored/links plan, fewer files.
 `--slim` also leaves out texture backups (`*_bak`, `work/backup_*`, `_versions/`).
 Blender auto-backups (`*.blend1`) are always left out.
 """
@@ -25,7 +27,7 @@ import sys
 import time
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 HARNESS_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = "_source_pack.json"
@@ -47,7 +49,9 @@ def _excluded(rel: Path, slim: bool) -> bool:
     return any(p.startswith("backup_") for p in parts[:-1])
 
 
-def plan_pack(out_dir: Path, slim: bool = False) -> dict[str, Any]:
+def plan_pack(
+    out_dir: Path, slim: bool = False, exclude: Callable[[Path], bool] | None = None
+) -> dict[str, Any]:
     """Files to store (each physical file once) and the hardlink names to re-create."""
     out_dir = Path(out_dir).resolve()
     all_files: list[Path] = []
@@ -65,7 +69,7 @@ def plan_pack(out_dir: Path, slim: bool = False) -> dict[str, Any]:
     for rel in all_files:
         if rel.name == MANIFEST:
             continue
-        if _excluded(rel, slim):
+        if exclude(rel) if exclude else _excluded(rel, slim):
             excluded.append(rel.as_posix())
             continue
         st = os.stat(out_dir / rel)
@@ -97,11 +101,7 @@ def pack(out_dir: Path, dest: Path | None = None, slim: bool = False, logger=Non
     log(f"[pack] {out_dir.name}: {len(plan['stored'])} file ({plan['size_stored']/2**20:,.0f} MB), "
         f"{len(plan['links'])} link trùng bỏ qua ({plan['size_linked']/2**20:,.0f} MB), "
         f"{len(plan['excluded'])} file loại")
-    manifest = {
-        "format": 1, "name": out_dir.name, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "source_dir": str(out_dir), "harness_root": str(HARNESS_ROOT), "slim": slim,
-        "links": plan["links"], "excluded": plan["excluded"],
-    }
+    manifest = link_manifest(out_dir, plan, slim)
     tmp = dest.with_name(dest.name + ".part")
     t0 = time.time()
     done = 0
@@ -129,24 +129,42 @@ def _safe_member(base: Path, name: str) -> Path:
     return target
 
 
-def restore(zip_path: Path, into: Path | None = None, logger=None) -> Path:
+def link_manifest(out_dir: Path, plan: dict[str, Any], slim: bool = False) -> dict[str, Any]:
+    """Content of `_source_pack.json`: what `restore` needs to rebuild the folder."""
+    return {
+        "format": 1, "name": out_dir.name, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "source_dir": str(out_dir), "harness_root": str(HARNESS_ROOT), "slim": slim,
+        "links": plan["links"], "excluded": plan["excluded"],
+    }
+
+
+def restore(src: Path, into: Path | None = None, logger=None) -> Path:
+    """Unpack a source zip (or finish a folder backup in place) and re-create the hardlinks."""
     log = logger or print
-    into = Path(into or HARNESS_ROOT).resolve()
-    with zipfile.ZipFile(zip_path) as zf:
-        mf_names = [n for n in zf.namelist() if n.endswith("/" + MANIFEST) and n.count("/") == 1]
-        if not mf_names:
+    src = Path(src)
+    if src.is_dir():
+        out_dir = src.resolve()
+        if not (out_dir / MANIFEST).is_file():
             raise ValueError("không phải gói source (thiếu _source_pack.json)")
-        manifest = json.loads(zf.read(mf_names[0]).decode("utf-8"))
-        name = manifest["name"]
-        out_dir = into / name
-        if out_dir.exists():
-            raise FileExistsError(f"{out_dir} đã tồn tại — đổi tên hoặc chọn --into khác")
-        for m in zf.infolist():
-            _safe_member(into, m.filename)
-        zf.extractall(into)
+        manifest = json.loads((out_dir / MANIFEST).read_text(encoding="utf-8"))
+    else:
+        into = Path(into or HARNESS_ROOT).resolve()
+        with zipfile.ZipFile(src) as zf:
+            mf_names = [n for n in zf.namelist() if n.endswith("/" + MANIFEST) and n.count("/") == 1]
+            if not mf_names:
+                raise ValueError("không phải gói source (thiếu _source_pack.json)")
+            manifest = json.loads(zf.read(mf_names[0]).decode("utf-8"))
+            out_dir = _safe_member(into, manifest["name"])
+            if out_dir.exists():
+                raise FileExistsError(f"{out_dir} đã tồn tại — đổi tên hoặc chọn --into khác")
+            for m in zf.infolist():
+                _safe_member(into, m.filename)
+            zf.extractall(into)
     n_link = n_copy = 0
-    for dup, src in manifest.get("links", []):
-        d, s = _safe_member(out_dir, dup), _safe_member(out_dir, src)
+    for dup, first in manifest.get("links", []):
+        d, s = _safe_member(out_dir, dup), _safe_member(out_dir, first)
+        if d.exists():
+            continue
         d.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.link(s, d)
@@ -158,12 +176,16 @@ def restore(zip_path: Path, into: Path | None = None, logger=None) -> Path:
     old_root, old_dir = manifest.get("harness_root", ""), manifest.get("source_dir", "")
     for bat in out_dir.glob("*_reexport_after_polish.bat"):
         txt = bat.read_text(encoding="utf-8", errors="ignore")
-        if old_dir:
-            txt = txt.replace(old_dir, str(out_dir))
-        if old_root:
-            txt = txt.replace(old_root, str(HARNESS_ROOT))
-        bat.write_text(txt, encoding="utf-8")
+        new = txt.replace(old_dir, str(out_dir)) if old_dir else txt
+        new = new.replace(old_root, str(HARNESS_ROOT)) if old_root else new
+        if new != txt:
+            bat.write_text(new, encoding="utf-8")
     log(f"[restore] {out_dir}: dựng lại {n_link} hardlink, {n_copy} bản copy")
+    from core.backup_final import psx_missing_photos
+
+    missing = psx_missing_photos(out_dir)
+    if missing:
+        log(f"[restore] CẢNH BÁO: project Metashape thiếu {len(missing)} ảnh, ví dụ {missing[0]}")
     return out_dir
 
 
@@ -172,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("output_dir", nargs="?")
     ap.add_argument("--to", help="thư mục hoặc đường dẫn .zip đích (mặc định <harness>/packs)")
     ap.add_argument("--slim", action="store_true", help="bỏ cả các bản backup texture / _versions")
-    ap.add_argument("--restore", help="giải nén gói .zip và dựng lại hardlink")
+    ap.add_argument("--restore", help="gói .zip (hoặc thư mục đã sao lưu): giải nén và dựng lại hardlink")
     ap.add_argument("--into", help="thư mục cha để giải nén (mặc định thư mục harness)")
     a = ap.parse_args(argv)
     if a.restore:

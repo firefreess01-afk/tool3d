@@ -328,6 +328,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--poses-manifest", type=str, default="", help="JSON manifest for rigid-multiface")
     parser.add_argument("--transform-json", type=str, default="", help="Optional transform JSON for project-shared-uv")
     parser.add_argument("--disable-cameras-json", type=str, default="", help="Optional bad cameras JSON")
+    parser.add_argument("--photo-paths-json", type=str, default="", help="Optional {label: path} of same-size photos to texture from")
     parser.add_argument("--eroded-masks-dir", type=str, default="", help="Optional eroded masks dir")
     parser.add_argument("--out-obj", type=str, default="", help="Output OBJ path")
     parser.add_argument("--out-glb", type=str, default="", help="Optional output Web PBR GLB path")
@@ -686,6 +687,18 @@ def main(argv: list[str]) -> int:
                         cam.transform, float(t_data["scale"]), t_data["R"], t_data["t"]
                     )
             _set_chunk_region(chunk, t_data.get("stl_bbox_min"), t_data.get("stl_bbox_max"))
+
+        if args.photo_paths_json and Path(args.photo_paths_json).exists():
+            swap = json.loads(Path(args.photo_paths_json).read_text(encoding="utf-8"))
+            n_swap = 0
+            for cam in chunk.cameras:
+                new_path = swap.get(cam.label)
+                if new_path and Path(new_path).is_file():
+                    photo = cam.photo.copy()
+                    photo.path = str(new_path)
+                    cam.photo = photo
+                    n_swap += 1
+            print(f"[MS] Texturing from evened copies of {n_swap}/{len(swap)} photos.", flush=True)
 
         if args.disable_cameras_json and Path(args.disable_cameras_json).exists():
             disable_data = json.loads(Path(args.disable_cameras_json).read_text(encoding="utf-8"))

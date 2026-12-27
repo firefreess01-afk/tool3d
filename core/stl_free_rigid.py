@@ -29,7 +29,7 @@ import numpy as np
 
 from core.multiface_orchestrator import _PHOTO_EXTS, _write_final_master_obj_and_mtl, prepare_joint_rigid_pose
 from core.obj_transform import verify_direct_obj_against_stl
-from core.obj_view_export import export_viewer_obj_from_glb, patch_glb_double_sided
+from core.view_orient import finalize_view_outputs
 from core.orchestrator import MS_SCRIPTS_DIR, _run_metashape_script
 from core.real_qa import erode_masks_directory, fill_unseen_texture_pages, normalize_masks_for_metashape
 from core.registration import _sample_mesh_to_pcd, decompose_similarity
@@ -257,7 +257,15 @@ def run_photo_only_rigid_pipeline(
             from core.align_masks import build_dot_match_masks
 
             jspec["match_masks_dir"] = build_dot_match_masks(jspec, work_dir / "masks_match", logger=logger)
-    if len(poses_spec) == 1:
+    joint = None
+    if len(poses_spec) > 1 and bool(mf_cfg.get("photo_only_rigid_dots_per_pose", False)):
+        from core.pose_dots_align import align_poses_with_dots
+
+        joint = align_poses_with_dots(poses_spec, work_dir, metashape_exe, config, mf_cfg, target_size_mm,
+                                      depth_downscale, face_count, ms_timeout, state, resume, logger)
+    if joint is not None:
+        pass
+    elif len(poses_spec) == 1:
         joint = _try_joint_alignment(
             poses_spec, work_dir, metashape_exe, ms_cfg, mf_cfg, depth_downscale, face_count,
             ms_timeout, state, resume, logger, jspec=jspec,
@@ -322,6 +330,8 @@ def run_photo_only_rigid_pipeline(
                 master_m["pass1"] = {"audit_median_iou": audit1.get("median_iou"), "bad_cameras": audit1.get("bad_cameras", [])}
                 split = select_rebuild_cameras(audit1, joint["cameras_json"],
                                                min_keep_ratio=float(mf_cfg.get("photo_only_rigid_rebuild_min_keep", 0.3)))
+        if joint.get("outline_mesh"):
+            split = None  # mesh made of the outlines themselves: nothing to rebuild from depth maps
         if split is not None:
             good, flagged = split
             logger.info("Rebuilding mesh without %d misplaced cameras (%d kept): %s",
@@ -354,7 +364,7 @@ def run_photo_only_rigid_pipeline(
                 logger.warning("Clean mesh rebuild failed (%s) -> keeping the full mesh.", exc)
                 master_m["rebuild"] = {"error": str(exc)}
         hull_path = (master_m.get("camera_consensus") or {}).get("hull_path")
-        if hull_path and bool(mf_cfg.get("photo_only_rigid_hull_trim", True)):
+        if hull_path and bool(mf_cfg.get("photo_only_rigid_hull_trim", True)) and not joint.get("outline_mesh"):
             # Cameras misplaced along their viewing ray pass the silhouette test but still add a
             # ghost surface from their depth maps: cut everything outside the consensus hull.
             try:
@@ -574,8 +584,7 @@ def run_photo_only_rigid_pipeline(
             )
             web_glb_info = json.loads(glb_m.read_text(encoding="utf-8")).get("web_glb_info")
         if final_glb.exists():
-            patch_glb_double_sided(final_glb)
-            view_obj_info = export_viewer_obj_from_glb(final_glb, logger=logger)
+            view_obj_info = finalize_view_outputs(final_glb, config, MODE_TAG, logger=logger)
 
     tex_metrics = {
         "artifact_type": MODE_TAG,
@@ -602,9 +611,15 @@ def run_photo_only_rigid_pipeline(
     state.mark_stage_done(stage5, verif)
     total = round(time.perf_counter() - t_start, 2)
 
+    # A mesh that fills barely half of the masks is a failed reconstruction, not a finished one
+    status = "SUCCESS"
+    if med is not None and med < float(mf_cfg.get("photo_only_rigid_fail_median_iou", 0.6)):
+        status = "NEEDS_REVIEW"
+        logger.error("CHƯA ĐẠT: model chỉ khớp %.0f%% viền ảnh (IoU trung vị), hiện vật dựng thiếu hoặc ghép ảnh sai. "
+                     "Không dùng bản này; xem lại cách ghép ảnh.", 100.0 * med)
     report = {
         "completed_at": utc_now_iso(),
-        "status": "SUCCESS",
+        "status": status,
         "photogrammetry_engine": "metashape",
         "artifact_type": MODE_TAG,
         "total_elapsed_sec": total,
