@@ -40,3 +40,48 @@ def test_faces_from_samples_picks_same_side_on_thin_strap():
     vals, sign = faces_from_samples(m["centers"], fn, pts, nrm, np.array([True, False]), k=2, default=False)
     assert sign == 1
     assert vals.tolist() == [True, True, False, False]
+
+
+def test_faces_left_black_by_metashape_take_the_nearest_painted_texture(tmp_path):
+    from PIL import Image
+
+    from core.rigid_unseen_fix import fill_unpainted
+
+    m = _slab()
+    img = np.zeros((64, 64, 3), np.uint8)
+    img[:, :32] = (120, 90, 40)
+    Image.fromarray(img).save(tmp_path / "a.png")  # RGB: no alpha channel to tell the unpainted half by
+    (tmp_path / "a.mtl").write_text("newmtl m\nmap_Kd a.png\n")
+    o = ["mtllib a.mtl", "usemtl m"] + ["v %f %f %f" % tuple(v) for v in m["V"]] + ["vt %f %f" % tuple(t) for t in m["uv"].reshape(-1, 2)]
+    o += ["f " + " ".join(f"{v + 1}/{3 * i + k + 1}" for k, v in enumerate(f)) for i, f in enumerate(m["fv"])]
+    (tmp_path / "a.obj").write_text("\n".join(o))
+    rep = fill_unpainted(tmp_path / "a.obj", tmp_path / "a.stl", [], {})
+    assert rep["changed"] and rep["unpainted_faces"] == 2
+    right = np.asarray(Image.open(tmp_path / "a.png"))[8:56, 40:56]
+    assert (np.abs(right.astype(int) - (120, 90, 40)).max(axis=2) <= 2).mean() > 0.95
+    assert not fill_unpainted(tmp_path / "a.obj", tmp_path / "a.stl", [], {})["changed"]
+    # With an average-blended texture on the same UV, that one is used first.
+    Image.fromarray(img).save(tmp_path / "a.png")
+    for ext in ("obj", "mtl"):
+        (tmp_path / f"b.{ext}").write_text((tmp_path / f"a.{ext}").read_text().replace("a.mtl", "b.mtl").replace("a.png", "b.png"))
+    Image.fromarray(np.full((64, 64, 3), 200, np.uint8)).save(tmp_path / "b.png")
+    rep = fill_unpainted(tmp_path / "a.obj", tmp_path / "a.stl", [], {}, average_obj=tmp_path / "b.obj")
+    page = np.asarray(Image.open(tmp_path / "a.png"))
+    assert rep["unpainted_after_average"] == 0
+    assert page[32, 48].tolist() == [200] * 3 and page[32, 16].tolist() == [120, 90, 40]
+
+
+def test_blended_in_colour_runs_smoothly_between_both_sides():
+    from core.rigid_unseen_fix import blend_in_colour
+
+    n = 30  # a flat strip: red at one end, blue at the other, the middle third to redo
+    V = np.array([[x, y, 0.0] for x in range(n + 1) for y in (0, 1)])
+    fv = np.array([f for x in range(n) for f in ([2 * x, 2 * x + 2, 2 * x + 3], [2 * x, 2 * x + 3, 2 * x + 1])])
+    uv = V[fv][..., :2] / (n, 1)
+    img = np.zeros((16, 300, 3), np.uint8)
+    img[:, :150], img[:, 150:] = (200, 0, 0), (0, 0, 200)
+    m = {"V": V, "fv": fv, "uv": uv, "pages": np.zeros(len(fv), int), "centers": V[fv].mean(1)}
+    blend_in_colour(m, [img], (m["centers"][:, 0] > 10) & (m["centers"][:, 0] < 20))
+    red = img[8, 100:200, 0].astype(int)
+    assert red[2] > 170 and red[-3] < 30 and 70 < red[50] < 130
+    assert np.diff(red).max() <= 3 and np.abs(np.diff(red)).max() < 40

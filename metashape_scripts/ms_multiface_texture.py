@@ -341,6 +341,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--no-ghosting-filter", action="store_true")
     parser.add_argument("--calibrate-colors", action="store_true", help="Even out exposure between photos before texturing")
     parser.add_argument("--no-fill-holes", action="store_true")
+    parser.add_argument("--average-obj", type=str, default="", help="rigid-multiface: also export an AverageBlending texture on the same UV")
     parser.add_argument("--web-glb-faces", type=int, default=200000)
     parser.add_argument("--web-glb-tex-size", type=int, default=4096)
     parser.add_argument("--max-uv-faces", type=int, default=0, help="Optional cap on faces before buildUV (for synthetic meshes)")
@@ -627,6 +628,12 @@ def main(argv: list[str]) -> int:
             doc.save()
             metrics["primary_fill"] = {"primary": primary_id, "fill_obj": str(fill_obj)}
         else:
+            if args.average_obj:  # first, so the project keeps the main texture
+                print("[MS] Average-blend texture (fills what the mosaic leaves empty)...", flush=True)
+                mosaic = bt_kwargs_rigid["blending_mode"]
+                bt_kwargs_rigid["blending_mode"] = Metashape.AverageBlending
+                _build_and_export(Path(args.average_obj))
+                bt_kwargs_rigid["blending_mode"] = mosaic
             _build_and_export(out_obj)
 
         web_info = None

@@ -95,6 +95,8 @@ def after_stage(stage: str, metrics: dict[str, Any] | None) -> None:
     """Goi tu PipelineState.mark_stage_done, nen moi luong dung deu qua day."""
     if _armed is None or not metrics:
         return
+    if "pose_joint" in stage:  # ghep chung moi tu the hong thi luong tu chuyen sang ghep tung tu the
+        return
     r = metrics.get("aligned_ratio")
     if isinstance(r, (int, float)) and r < _armed["stop_aligned_ratio"]:
         raise QualityStop(f"Ghép ảnh hỏng ({stage}): chỉ {r:.0%} ảnh ghép được")

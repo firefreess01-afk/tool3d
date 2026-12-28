@@ -51,6 +51,7 @@ def test_bad_stage_stops_only_when_armed_and_resume_goes_past_it(tmp_path):
     st.mark_stage_done("stage2_align", {"aligned_ratio": 0.2})
     qg.arm({"quality_gate": {"enabled": True}})
     st.mark_stage_done("stage2_align", {"aligned_ratio": 0.95})
+    st.mark_stage_done("stage3_register_pose_joint", {"silhouette_audit": {"median_iou": 0.0}})  # the pipeline has its own way out
     with pytest.raises(qg.QualityStop, match="20%"):
         st.mark_stage_done("stage2_align_pose_2", {"aligned_ratio": 0.2})
     with pytest.raises(qg.QualityStop, match="Khớp khối"):

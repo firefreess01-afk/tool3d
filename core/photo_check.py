@@ -30,7 +30,9 @@ TILE = 100
 
 
 def pose_dirs(work: Path) -> list[Path]:
-    return sorted(p.parent for p in work.glob("pose_*/cameras.json"))
+    dirs = sorted(p.parent for p in work.glob("pose_*/cameras.json"))
+    single = [d for d in dirs if d.name != "pose_joint"]
+    return single or dirs  # both there: the joint try failed and the build used the single poses
 
 
 def relocate(path: Any, near: Path) -> Path | None:

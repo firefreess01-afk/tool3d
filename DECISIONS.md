@@ -1,5 +1,15 @@
 # DECISIONS — quyết định quan trọng (mới nhất ở trên, vài dòng mỗi mục)
 
+## 2026-12-28 — Vật mảnh, bóng, có STL (kim móc 6526KL685, dài 116 mm, rộng 2 mm) — THỬ NGHIỆM, mặc định tắt
+- **Vì sao:** panel để nguyên không ra được mô hình (r1): ghép chung mọi tư thế chỉ còn ít điểm trên thân kim, khớp STL theo điểm ghép lỗi. Dựng được rồi (r2) thì 6,8 % bề mặt đen, có cả đầu móc.
+- **Khớp bằng viền bóng** (`core/outline_register.py`, `multiface.rigid_outline_register`: off / fallback / always): khớp STL vào viền mask của mọi ảnh cùng lúc, lệch 1,5–1,7 px (~0,08 mm), khoảng 50 giây một tư thế.
+  Chữ khắc còn lệch STL khoảng 0,5 mm dọc trục: vật gần như tròn xoay nên viền không giữ được vị trí tốt hơn. `fallback` chỉ chạy khi cách cũ lỗi.
+- **Mặt bị bỏ trống:** kiểu mosaic giao cả mảng cho một ảnh, ảnh đó bị mask che thì để đen dù ảnh khác thấy. `rigid_unseen_average` lấp bằng texture trung bình cùng UV; `rigid_unseen_min_cos` nội suy lại dải mà mọi ảnh chỉ thấy xiên (phản chiếu mặt bàn).
+- **Sửa lỗi, luôn bật:** bước tô chỗ trống dựa vào kênh alpha mà trang RGB không có nên im lặng bỏ qua, nay nhận theo màu đen tuyệt đối và chép vân gần nhất (20 output cũ có vết đen, đều ≤ 1,2 %); `ghosting_filter` trong config trước đây không tới loại nhiều tư thế;
+  ghép chung hỏng thì chuyển sang từng tư thế; cổng chất lượng không dừng ở bước ghép chung và không chấm nó khi đã bỏ.
+- **Cấu hình r3:** `mask_erode_px 2`, `ghosting_filter false` (bật thì mất chữ CLOVER), `page_count 1`, `rigid_unseen_average true`, `rigid_unseen_min_cos 0.7`, `rigid_outline_register fallback`.
+- **Chưa giải quyết:** tự chia tư thế theo giờ chụp sai (chỗ lật thật nghỉ 39 giây, chỗ nghỉ 78 giây lại không lật; kim còn bị xê thêm một lần) nên phải chia thư mục tay; STL thiếu ngạnh móc thì mô hình cũng thiếu.
+
 ## 2026-12-28 — Cổng chất lượng + hàng đợi qua đêm — THỬ NGHIỆM, mặc định tắt
 - **Vì sao:** mọi báo cáo cũ đều SUCCESS, kể cả bản hỏng; silhouette IoU không thấy texture xoay lệch hay mờ (giỏ 181m-32 r1 lệch 8,7° vẫn IoU 0,97). Treo máy qua đêm cần biết sáng ra phải xem món nào.
 - **Cổng** (`core/quality_gate.py`, cờ `quality_gate.enabled`): dừng sớm khi mask rỗng / quá ít ảnh ghép được / khối lệch hẳn; cuối luồng `core/photo_check.py` dựng hình OBJ từ đúng vị trí máy ảnh rồi so với ảnh thật

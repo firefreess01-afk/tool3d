@@ -201,7 +201,9 @@ multiface:
   rigid_primary_pose: ""
   rigid_primary_fill_feather_mm: 8
   rigid_primary_fill_min_island_mm2: 400
-  rigid_unseen_fix: true           # (chỉ khi có rigid_primary_pose) mặt không ảnh nào thấy rõ (mặt dưới dây quai, khe): lấy vân mặt đối diện xuyên độ dày, không thì nhân bản vân bề mặt gần nhất trong 3D (core/rigid_unseen_fix.py)
+  rigid_unseen_fix: true           # có rigid_primary_pose: mặt không ảnh nào thấy rõ (mặt dưới dây quai, khe): lấy vân mặt đối diện xuyên độ dày, không thì nhân bản vân bề mặt gần nhất trong 3D (core/rigid_unseen_fix.py). Không có primary: chỉ mặt Metashape bỏ trống (đen)
+  rigid_unseen_average: false      # THỬ NGHIỆM 2026-12-28 (kim móc): dựng thêm 1 texture kiểu trung bình (+15-30 giây) để lấp mặt mà kiểu mosaic bỏ trống dù ảnh có thấy (vật mảnh, mask sát mép)
+  rigid_unseen_min_cos: 0.0        # THỬ NGHIỆM 2026-12-28 (kim móc 6526KL685): >0 = làm lại cả mặt mà mọi ảnh chỉ thấy xiên hơn mức này (0.35 ~ 70 độ); que tròn bóng hay bị vệt trắng phản chiếu mặt bàn ở đó; chỗ làm lại được nội suy màu mềm từ hai bên. 0 = tắt
   rigid_unseen_trusted_px_per_mm: 3.0
   rigid_unseen_mirror_max_mm: 8
   rigid_unseen_clone_max_mm: 40
@@ -214,6 +216,7 @@ multiface:
   rigid_even_photos: false         # mỗi ảnh 1 hệ số sáng (+ cân trắng ±4%) cho khớp các ảnh khác: hết mảng sáng tối do ảnh chụp khác phơi sáng
   rigid_weave_gaps: false          # đồ đan màu ấm: nền trắng lọt qua kẽ đan không tô lên nan, kẽ thành màu tối (KHÔNG dùng cho đồ có men / sơn trắng)
   rigid_glb_blender: false         # GLB bake bằng Blender từ texture hoàn chỉnh: có normal map thật (GLB Metashape xuất không kèm normal/AO)
+  rigid_outline_register: "off"    # thử nghiệm 2026-12-28, vật mảnh/bóng có STL: khớp STL theo viền mask mọi ảnh (core/outline_register.py). off | fallback = khi khớp theo điểm thất bại | always = ghép từng tư thế theo mặt bàn rồi khớp viền
   rigid_consistency_report: true   # P0: ghi work/multipose_consistency.json (M1 lệch viền px, M2 lệch họa tiết mm, M3 ΔE)
 
 blender:

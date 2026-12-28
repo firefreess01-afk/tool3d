@@ -36,6 +36,7 @@ from core.multiface_registration import (
 )
 from core.nonrigid_warp import warp_mesh_nonrigid_tps
 from core.obj_transform import verify_direct_obj_against_stl
+from core.outline_register import register_rigid_pose
 from core.view_orient import finalize_view_outputs
 from core.orchestrator import MS_SCRIPTS_DIR, _run_metashape_script
 from core.engine_shared import (
@@ -805,6 +806,7 @@ def run_multiface_pipeline(
         artifact_type == "rigid-multiface"
         and engine == "metashape"
         and bool(mf_cfg.get("rigid_joint_align", True))
+        and str(mf_cfg.get("rigid_outline_register") or "off").lower() != "always"
         and len(poses_spec) >= 2
     ):
         joint_spec = prepare_joint_rigid_pose(poses_spec, work_dir)
@@ -1263,16 +1265,8 @@ def run_multiface_pipeline(
                     except Exception as exc_ori:
                         logger.warning("Thin-2sided pattern orientation check skipped: %s", exc_ori)
             else:
-                reg_m = register_stl_to_tie_points(
-                    stl_path=stl_path,
-                    tie_points_ply=p_tp,
-                    cameras_json_path=p_cams,
-                    work_dir=p_work,
-                    config=config,
-                    strategy="default",
-                    logger=logger,
-                )
-                if artifact_type == "rigid-multiface" and len(poses_spec) == 2 and idx == 1 and pose_results:
+                reg_m = register_rigid_pose(pspec, stl_path, p_tp, p_cams, p_work, config, logger)
+                if artifact_type == "rigid-multiface" and len(poses_spec) == 2 and idx == 1 and pose_results and reg_m["mode"] != "outline":
                     p1_T = np.load(str(pose_results[0]["T_ms_to_stl_path"]))
                     p1_cams = extract_camera_centers_ms(pose_results[0]["cameras_json"])
                     if len(p1_cams) > 0:
@@ -1447,8 +1441,15 @@ def run_multiface_pipeline(
             "--blending-mode", str(ms_cfg.get("blending_mode", "MosaicBlending")),
             "--texture-format", str(ms_cfg.get("texture_format", "PNG")),
         ]
+        average_obj = work_dir / "average_fill" / f"{final_obj_path.stem}_avg.obj"
+        use_average = bool(mf_cfg.get("rigid_unseen_average", False)) and not primary_pose and not weave_gaps
+        if use_average:
+            average_obj.parent.mkdir(exist_ok=True)
+            args.extend(["--average-obj", str(average_obj)])
         if not bool(ms_cfg.get("fill_holes", False)):
             args.append("--no-fill-holes")
+        if not bool(ms_cfg.get("ghosting_filter", True)):
+            args.append("--no-ghosting-filter")
         if bool(ms_cfg.get("export_glb", True)) and not late_glb:
             args.extend(
                 [
@@ -1478,6 +1479,15 @@ def run_multiface_pipeline(
             tex_metrics["dominant_fill_stats"] = fill_unseen_texture_pages(
                 [Path(p) for p in tex_metrics.get("texture_files", [])], logger=logger
             )
+        if not primary_pose and not weave_gaps and bool(mf_cfg.get("rigid_unseen_fix", True)):
+            from core.rigid_unseen_fix import fill_unpainted
+
+            tex_metrics["unpainted_fill"] = fill_unpainted(
+                final_obj_path, stl_path,
+                [{**pr, "exclude": mp["bad_cameras"]} for pr, mp in zip(pose_results, manifest_poses)], mf_cfg, logger,
+                average_obj=average_obj if use_average else None,
+            )
+            late_glb |= tex_metrics["unpainted_fill"]["changed"]  # the GLB baked with the texture has the holes
         if photo_prep:
             tex_metrics["photo_prep"] = photo_prep
         if weave_gaps:
