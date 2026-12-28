@@ -1,6 +1,6 @@
 # BẢN CHỐT — sửa tiếp từ các output này
 
-Cập nhật: 2026-12-27. Hiện vật không có trong bảng chỉ có một output, chính là bản đang dùng.
+Cập nhật: 2026-12-28. Hiện vật không có trong bảng chỉ có một output, chính là bản đang dùng.
 Tab Sao lưu đọc bảng này để chọn bản (giữ đúng dạng cột 1 có mã hiện vật, cột 2 `rN_ngày`).
 Hiện vật có cả bản dựng khối từ scan và bản từ ảnh thuần: giữ bản tốt nhất của mỗi loại, mỗi bản một dòng, dòng đầu là bản chính.
 Sửa tiếp thì làm trong bản chốt (hoặc bản mới chép từ nó); ra bản mới tốt hơn thì sửa bảng này.
@@ -8,7 +8,7 @@ Sửa tiếp thì làm trong bản chốt (hoặc bản mới chép từ nó); r
 | Hiện vật | Bản chốt | Trạng thái | Sửa bằng |
 |---|---|---|---|
 | Dao 6700-kl859 | `r5_20261226` | người dùng đã chốt | Metashape, Blender, script `work/cach_dung_r5/` |
-| Giỏ mây 181m-32 | `r4_20261227` | chờ duyệt; r3 + mặt ngoài phía đáy của r2 | Metashape (texture 2 trang, xem dưới), script `work/cach_dung_r4/` |
+| Giỏ mây 181m-32 | `r4_20261227` | người dùng đã chốt (2026-12-28); r3 + mặt ngoài phía đáy của r2 | Metashape (texture 2 trang, xem dưới), script `work/cach_dung_r4/` |
 | Khăn 12895D-2576 (hoa sen) | `r2_20261225` | chờ duyệt | Metashape, Blender |
 | Khăn 8211D-1923(1) | `r2_20261225` | chờ duyệt | Metashape, Blender |
 | Khăn 8211D-1923(2) | `r2_20261225` | chờ duyệt | Metashape, Blender |

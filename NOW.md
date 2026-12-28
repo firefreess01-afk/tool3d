@@ -3,6 +3,11 @@
 Cập nhật: 2026-12-28
 
 ## Vừa xong
+- **Thúng/giỏ 181m-32 r5** (`28-12`, cùng ảnh + STL với `25-12`, mask mới SAM 2.1; `output_181m-32_metashape_r5_20261228`): dựng lại bằng cấu hình r3, mask r3 trừ bóng đổ. Cổng chất lượng ĐẠT, nhưng **ngang r3/r4, không hơn**
+  (30 ảnh, 968 ô: độ giống ảnh 0,649 so với 0,652 / 0,659; ảnh `so_sanh_r3_r4_r5.jpg`). **Người dùng đã chốt r4 (2026-12-28).** Mask SAM 2.1 cắt mất vành ở DSC00387, DSC00402, DSC00451.
+- **Gói bàn giao** ở `ban_giao_20261228/` cạnh thư mục tool. `pack_for_new_machine.ps1` nay lấy tool mask theo `config.local.yaml` (trước đóng nhầm bản v4.0 trong `tools\`). Chưa thử cài trên máy trắng.
+- **Kim móc 6526KL685** (`28-12`, có STL): panel để nguyên hỏng (r1), r2 dựng được nhưng đầu móc đen, bản tốt nhất là **r3** (`output_6526KL685_metashape_r3_20261228`, ảnh `so_sanh_anh_r2_r3.jpg`). Ảnh đã chia 3 tư thế ở `thu_kim_moc/6526KL685/` cạnh thư mục tool.
+  Cách làm mới đang tắt mặc định (`DECISIONS.md`); máy này chỉ bật `rigid_outline_register: fallback`. Còn lại: STL thiếu ngạnh móc (~2 mm), cổng báo "Cần xem lại" vì vậy. **Chờ người dùng duyệt r3.** Bước tiếp: đưa cấu hình r3 vào preset `thin-long`; tự nhận chỗ lật từ ảnh.
 - **Cổng chất lượng + hàng đợi qua đêm** trong tab Hàng loạt (`DECISIONS.md`), bật ở `config.local.yaml` của máy này. **Phải khởi động lại panel** mới có. Chưa chạy thật một đêm nhiều món. Bước tiếp: treo thử 3–5 món; cho AI xử lý riêng các món "Cần xem lại".
 - **Panel nối với tool mask mới (v4.1)** qua `mask_cli.py`, tự chọn model theo loại (`auto_mask.model: auto`, đang bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Vật mảnh dùng `sam2-auto`, không cần chấm tay. Bước tiếp: kho Git riêng cho tool mask rồi mới gỡ bản trong `tools\`.
 - **Panel nhìn ảnh để gợi ý loại hiện vật + model tool mask** khi bấm Quét (`recognize` trong config, bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Bước tiếp: đo trên món mới, đo model mask theo từng loại. Tab Hàng loạt đã có: tự điền loại, món chưa chắc tô vàng.
@@ -10,7 +15,7 @@ Cập nhật: 2026-12-28
   Bước tiếp: thử two-shell trên goi-1, 1729-D534; báo NEEDS_REVIEW khi IoU thấp (goi-1 hỏng vẫn báo COMPLETED). **Chờ người dùng duyệt.**
 - **Mỗi hiện vật một bản chốt, tự đủ để sửa tiếp:** bảng ở `BAN_CHOT.md`. Đã gom dữ liệu còn thiếu vào bản chốt và mở thử toàn bộ project Metashape + file Blender. **Bản cũ chưa xóa, chờ người dùng đồng ý** (khoảng 58 GB).
   Ghép "điểm tốt nhất của mọi bản" (so từng ô với ảnh gốc, chấm bằng nhóm ảnh riêng): chỉ **giỏ 181m-32** đáng ghép → đã dựng **r4** (`output_181m-32_metashape_r4_20261227` = r3 + chi tiết mặt ngoài phía đáy của r2,
-  script `work/cach_dung_r4/`, ảnh `so_sanh_r3_r4/`): vùng ghép khớp ảnh 0,551 → 0,617, chỗ khác giữ nguyên. **Chờ người dùng duyệt r4.** Các món khác bản chốt đã hơn hoặc ngang mọi bản cũ.
+  script `work/cach_dung_r4/`, ảnh `so_sanh_r3_r4/`): vùng ghép khớp ảnh 0,551 → 0,617, chỗ khác giữ nguyên. **Người dùng đã chốt r4 (2026-12-28).** Các món khác bản chốt đã hơn hoặc ngang mọi bản cũ.
 - **Gói sao lưu "Bản cuối, sửa được" (`final_edit`)** thay gói "Lưu trữ đầy đủ": có ảnh gốc, `.psx`, Blender, dữ liệu nguồn; mặc định chọn bản theo `BAN_CHOT.md`. Đã xuất, khôi phục và sửa thử giỏ r4 + lược r6.
   Cả 29 hiện vật khoảng 83 GB (11 món trong bảng khoảng 40 GB). Chưa sao lưu thật món nào: **chờ người dùng chọn ổ đích**. Sao lưu và kiểm tra xong mới bàn xóa bản cũ.
   Còn lại: project của 1183-M1028 trỏ tới 96 ảnh ngoài thư mục output (gói sẽ báo "Cần xem"); chạy `python -m core.agisoft_export` cho nó trước khi sao lưu.

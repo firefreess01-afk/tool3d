@@ -16,22 +16,36 @@ New-Item -ItemType Directory -Force $dst | Out-Null
 
 Write-Host '[1/3] Copy code harness (bo .venv, output, work, cache)...'
 $xd = @('.venv', '__pycache__', '.pytest_cache', 'work', 'output', 'testdata', 'packs', '_supervisor_runs', '.git')
-$xf = @('*.pyc', '*.log', '*.zip', '*.blend', '*.blend1', '*.psx', 'batch_summary.*', 'setup_log.txt', 'config.local.yaml', '.gpu_checked')
+$xf = @('*.pyc', '*.log', '*.zip', '*.blend', '*.blend1', '*.psx', 'batch_summary.*', 'setup_log.txt', 'config.local.yaml', '.gpu_checked', 'batch_queue.json', '*.bak_*')
 if ($NoSecrets) { $xf += @('.env', '.qa_agent_config.json') }
 robocopy $Root $dst /E /XD $xd output_* *.files /XF $xf /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy loi (ma $LASTEXITCODE)" }
 
 Write-Host '[2/3] Copy tool mask vao tools\Batch_AI_Background_Remover_v4.0 ...'
 $maskSrc = $null
-$m = Select-String -Path (Join-Path $Root 'config.yaml') -Pattern '^\s*tool_dir:\s*"(.+?)"' | Select-Object -First 1
-if ($m) { $maskSrc = $m.Matches[0].Groups[1].Value -replace '\\\\', '\' }
+# Ban tool mask dang dung that: config.local.yaml (rieng may) uu tien hon config.yaml, giong core/auto_mask.py
+foreach ($cfg in 'config.local.yaml', 'config.yaml') {
+    $cfgPath = Join-Path $Root $cfg
+    if (-not (Test-Path $cfgPath)) { continue }
+    $m = Select-String -Path $cfgPath -Pattern '^\s*tool_dir:\s*"(.+?)"' | Select-Object -First 1
+    if ($m) { $maskSrc = $m.Matches[0].Groups[1].Value -replace '\\\\', '\'; break }
+}
 if (-not ($maskSrc -and (Test-Path (Join-Path $maskSrc 'core\processor.py')))) {
     $maskSrc = Join-Path $Root 'tools\Batch_AI_Background_Remover_v4.0'
 }
 if (Test-Path (Join-Path $maskSrc 'core\processor.py')) {
     $maskDst = Join-Path $dst 'tools\Batch_AI_Background_Remover_v4.0'
-    robocopy $maskSrc $maskDst /E /XD .venv __pycache__ /XF .gpu_checked *.pyc /NFL /NDL /NJH /NJS /NP | Out-Null
+    if (Test-Path $maskDst) { Remove-Item $maskDst -Recurse -Force }  # bo ban cu vua chep theo tools\, tranh lan 2 phien ban
+    robocopy $maskSrc $maskDst /E /XD .venv .git __pycache__ /XF .gpu_checked *.pyc *.bak_* *.log /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy tool mask loi (ma $LASTEXITCODE)" }
+    Write-Host "  tool mask: $maskSrc"
+    # Chot phien ban thu vien theo .venv dang chay (onnxruntime/nvidia do gpu_setup chon, torch do install_sam2.bat cai)
+    $maskPy = Join-Path $maskSrc '.venv\Scripts\python.exe'
+    $lock = Join-Path $maskDst 'requirements.lock.txt'
+    if (-not (Test-Path $lock) -and (Test-Path $maskPy)) {
+        $pins = & $maskPy -m pip freeze | Where-Object { $_ -match '==' -and $_ -notmatch '^(onnxruntime|nvidia-|torch)' }
+        if ($pins) { [IO.File]::WriteAllLines($lock, [string[]]$pins) }
+    }
 } else {
     Write-Host '  (khong thay tool mask, bo qua)'
 }
