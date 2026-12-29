@@ -42,6 +42,24 @@ def test_joint_pose_links_all_photos_and_judges_connectivity(tmp_path):
     assert not ok and "IoU" in why
 
 
+def test_blurry_photos_switched_off_do_not_reject_a_pose(tmp_path):
+    """Tin box 6787: 403/403 used photos aligned, yet pose_3 was rejected because 92 of its 162 were off as blurry."""
+    spec = {"members": {**{f"A{i}": "pose_1" for i in range(10)}, **{f"B{i}": "pose_2" for i in range(10)}}}
+    path = tmp_path / "cameras.json"
+
+    def _judge(b_aligned, b_off):
+        cams = [{"label": s, "enabled": s not in b_off, "aligned": s[0] == "A" or s in b_aligned,
+                 "transform_c2w": [1] * 16} for s in spec["members"]]
+        path.write_text(json.dumps({"cameras": cams}))
+        return joint_alignment_quality(spec, path, {}, min_pose_aligned_ratio=0.5, min_median_iou=0.0)
+
+    off = {f"B{i}" for i in range(4, 10)}
+    assert _judge({f"B{i}" for i in range(4)}, off)[0]
+    ok, why = _judge({"B0"}, off)  # sharp photos that did not connect still count
+    assert not ok and "pose_2" in why
+    assert not _judge(set(), {f"B{i}" for i in range(10)})[0]  # nothing left of the pose
+
+
 def test_joint_pose_needs_masks_for_every_pose(tmp_path):
     a = _pose_dir(tmp_path, "pose_1", [f"A{i}" for i in range(5)])
     b = _pose_dir(tmp_path, "pose_2", [f"B{i}" for i in range(5)], with_masks=False)

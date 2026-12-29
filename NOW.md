@@ -1,13 +1,21 @@
 # NOW — đang làm gì (cập nhật trước mỗi lần SYNC → 2)
 
-Cập nhật: 2026-12-28
+Cập nhật: 2026-12-29
 
 ## Vừa xong
+- **Chuẩn bị bàn giao máy, sao lưu hiện vật (2026-12-29), chưa chép món nào.** Tab Sao lưu, gói "Bản cuối, sửa được" → "Bản chốt / mới nhất" + tick thêm khăn 9172D-2105 r3: 33 thư mục, khoảng 117 GB.
+  STL quét gốc của 16 món có scan đã thêm vào `input/` của output (liên kết cứng) nên gói lấy kèm. Khôi phục phải dùng `python -m core.source_pack --restore <file.zip>`, không chỉ giải nén; đã thử với kim móc r5 (đủ file, mở được project).
+  1183-M1028: tab báo thiếu 96 ảnh nhưng gói có sẵn ở `input/jpg/matA`, mở Metashape thì trỏ lại. Chép tay thêm: `8393N-101/hau_ky` (bản sửa nắp) và các món dựng ngoài tool (1610-D.415, 2594-D.1399, 7897-S.407, 1595-D100, 1585-D.390, 2392, 8657N250).
+- **Thùng tôn 6787KL.946** (`29-12`, chỉ có ảnh, 34 cm; sheet "Render lỗi": mất quai, tối): **r2** (`output_6787KL.946_metashape_r2_20261228`, cùng lưới r1) đủ quai + móc khóa. Mask SAM 2.1 có sẵn cắt mất quai và viền đáy → làm lại bằng `birefnet-general` (4 ảnh đáy giữ mask cũ), ở `input/masks`.
+  r1 bị người dùng chê nhợt, bệt → r2 lấy đốm màu từ 11 ảnh nét + tắt phản chiếu GLB; đã thử NaturalBlending, không chọn (`DECISIONS.md`). **Chờ người dùng duyệt r2**, duyệt thì thêm vào `BAN_CHOT.md`.
+- **Khăn 9172D-2105** (`file3d/20-12`, có STL; sheet "Render lỗi": viền lem đen): r2 đã chốt nhưng sau đó người dùng thấy hình chim lệch + mờ → **r3** (`output_9172D-2105_metashape_r3_20261228`) sửa cả hai. **Chờ người dùng duyệt r3**, duyệt xong thì đổi dòng trong `BAN_CHOT.md`.
+  Khóa bật riêng cho món này, mặc định vẫn tắt: `thin_edge_clean`, `thin_even_shading`, `thin_relief_sync`, `thin_closeups` (`DECISIONS.md`). Khăn khác (3 khăn r2 lô `25-12`, lô `20-12`) có thể có cùng lỗi lệch + bỏ ảnh gần: chưa kiểm.
+  Lược 7330 r6 đã tới giới hạn ảnh. Các món khác Mạnh phụ trách trong sheet chỉ có dữ liệu trên Google Drive.
 - **Thúng/giỏ 181m-32 r5** (`28-12`, cùng ảnh + STL với `25-12`, mask mới SAM 2.1; `output_181m-32_metashape_r5_20261228`): dựng lại bằng cấu hình r3, mask r3 trừ bóng đổ. Cổng chất lượng ĐẠT, nhưng **ngang r3/r4, không hơn**
   (30 ảnh, 968 ô: độ giống ảnh 0,649 so với 0,652 / 0,659; ảnh `so_sanh_r3_r4_r5.jpg`). **Người dùng đã chốt r4 (2026-12-28).** Mask SAM 2.1 cắt mất vành ở DSC00387, DSC00402, DSC00451.
 - **Gói bàn giao** ở `ban_giao_20261228/` cạnh thư mục tool. `pack_for_new_machine.ps1` nay lấy tool mask theo `config.local.yaml` (trước đóng nhầm bản v4.0 trong `tools\`). Chưa thử cài trên máy trắng.
-- **Kim móc 6526KL685** (`28-12`, có STL): panel để nguyên hỏng (r1), r2 dựng được nhưng đầu móc đen, bản tốt nhất là **r3** (`output_6526KL685_metashape_r3_20261228`, ảnh `so_sanh_anh_r2_r3.jpg`). Ảnh đã chia 3 tư thế ở `thu_kim_moc/6526KL685/` cạnh thư mục tool.
-  Cách làm mới đang tắt mặc định (`DECISIONS.md`); máy này chỉ bật `rigid_outline_register: fallback`. Còn lại: STL thiếu ngạnh móc (~2 mm), cổng báo "Cần xem lại" vì vậy. **Chờ người dùng duyệt r3.** Bước tiếp: đưa cấu hình r3 vào preset `thin-long`; tự nhận chỗ lật từ ảnh.
+- **Kim móc 6526KL685** (`28-12`, có STL): panel để nguyên hỏng (r1), r2 dựng được nhưng đầu móc đen, r3 hết đen nhưng chữ "0.90 mm" mờ, mở ra kim chĩa xiên; r4 lấy chi tiết mặt chữ từ ảnh DSC09437, kim nằm ngang; bản mới nhất là **r5** (`output_6526KL685_metashape_r5_20261228`) = r4 + chất liệu kim loại 0,75 / 0,42 (`DECISIONS.md`). Ảnh đã chia 3 tư thế ở `thu_kim_moc/6526KL685/` cạnh thư mục tool.
+  Cách làm mới đang tắt mặc định (`DECISIONS.md`); máy này chỉ bật `rigid_outline_register: fallback`. Còn lại: STL thiếu ngạnh móc (~2 mm), cổng báo "Cần xem lại" vì vậy. 25/108 ảnh không ghép được. **Chờ người dùng duyệt r5.** Bước tiếp: đưa cấu hình r3 (trừ tên ảnh) vào preset `thin-long`; tự nhận chỗ lật từ ảnh.
 - **Cổng chất lượng + hàng đợi qua đêm** trong tab Hàng loạt (`DECISIONS.md`), bật ở `config.local.yaml` của máy này. **Phải khởi động lại panel** mới có. Chưa chạy thật một đêm nhiều món. Bước tiếp: treo thử 3–5 món; cho AI xử lý riêng các món "Cần xem lại".
 - **Panel nối với tool mask mới (v4.1)** qua `mask_cli.py`, tự chọn model theo loại (`auto_mask.model: auto`, đang bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Vật mảnh dùng `sam2-auto`, không cần chấm tay. Bước tiếp: kho Git riêng cho tool mask rồi mới gỡ bản trong `tools\`.
 - **Panel nhìn ảnh để gợi ý loại hiện vật + model tool mask** khi bấm Quét (`recognize` trong config, bật ở `config.local.yaml` của máy này; `DECISIONS.md`). Bước tiếp: đo trên món mới, đo model mask theo từng loại. Tab Hàng loạt đã có: tự điền loại, món chưa chắc tô vàng.

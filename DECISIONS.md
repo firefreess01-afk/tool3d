@@ -1,5 +1,36 @@
 # DECISIONS — quyết định quan trọng (mới nhất ở trên, vài dòng mỗi mục)
 
+## 2026-12-28 — Texture Mosaic bị bệt trên kim loại cũ (thùng 6787KL.946) — THỬ NGHIỆM, mặc định tắt
+- Đo trên 33 ảnh, tương phản đốm 1-6 mm so với ảnh / lệch màu dE: Mosaic 0,84 / 6,0; Natural 0,94 / 7,4 (nhiễu hạt x1,5); Natural không làm nét 0,99 / 7,6 (tối hơn, in vệt lóa lên nắp); Mosaic + 11 ảnh nét 0,93 / 6,0 → **chọn cách cuối**.
+- `multiface.rigid_detail_sigma_px: 40` + `rigid_detail_photos` (ảnh nét, nhìn thẳng, phủ kín vật; hiện chọn bằng script ngoài tool), ~35 giây/ảnh. `rigid_detail_photos` và `rigid_unseen_min_cos` nay chạy cả cho `photo-only-rigid`.
+- Lấp mặt chỉ thấy xiên: chỉ lấy màu từ bề mặt cùng hướng (quai dày 2 mm từng nhận màu sáng của mặt trên).
+- `web_glb_specular: 0` cho vật tối, nhám: 0,25 phủ ánh trắng làm GLB nhợt.
+- NaturalBlending tự chia lại UV (2 trang), không dùng được với UV chung. Xét lại trước 2027-02-08: tốt trên ≥ 2 vật nữa → tự chọn ảnh trong tool; không → xóa.
+
+## 2026-12-28 — Ảnh mờ đã loại không tính vào tỉ lệ ghép của tư thế
+- `joint_alignment_quality` và bước ghép chunk chia cho số ảnh ĐANG DÙNG, không phải mọi ảnh trong thư mục. Thùng 6787KL.946: 403/403 ảnh ghép được nhưng tư thế úp bị loại vì 92/162 ảnh mờ đã tắt (70/162 < 50%), mất ~17 phút dựng lại.
+- Tư thế không còn ảnh nào vẫn bị coi là chưa ghép. Test: `tests/test_focal_pose_split.py`.
+
+## 2026-12-28 — Khăn 2 mặt có STL: hai mặt ghép ngược 180° và viền dính màu bàn (9172D-2105)
+- **Sửa lỗi (bật sẵn):** bước kiểm tra hướng theo hình thêu chấm cả khung đen quanh vùng so sánh, nên hướng nào cũng ~0,48–0,52 và bỏ sót khăn chỉ có hình nhỏ. Nay render rộng hơn vùng chấm: trên 14 khăn đã dựng,
+  hướng đúng luôn cao nhất và gấp ≥ 1,8 lần hướng kế tiếp. Thêm ngưỡng cho hình nhỏ (≥ 0,07 và gấp đôi mọi hướng khác).
+- Khi hai mặt lệch hướng, xoay mặt nào khớp đường bao STL kém hơn (`turn_front_instead`); trước đây luôn xoay mặt B.
+- **Dọn viền (`multiface.thin_edge_clean`, `core/thin_edge_clean.py`) — THỬ NGHIỆM, mặc định tắt:** lưới lấn ra ngoài vải 0,5–1 mm nên dính màu bàn. Trong 2 mm sát mép, chỗ ngả về màu bàn lấy lại màu vải ngay phía trong, cùng mặt.
+  Đo trên r1: vệt đen 62 → 2 mm² cả 2 mặt, lỗ chỉ giữ nguyên. Khăn tối trên bàn tối thì bỏ qua.
+- **Khớp màu vào hình thêu nổi (`multiface.thin_relief_sync`, `core/thin_relief_sync.py`) — THỬ NGHIỆM, mặc định tắt:** mép bản quét rộng hơn vải ~1 mm nên khớp theo mép đẩy màu lệch 1,6 mm so với chỉ thêu nổi (người dùng thấy bóng đôi ở r2).
+  Mốc mới là độ dày tấm quét (nếp gấp triệt tiêu, còn chỉ thêu + gờ viền); lệch còn 0,1–0,2 mm. Cần STL quét đủ 2 mặt. Khớp được thì bỏ bước đồng bộ họa tiết A/B.
+- **Dùng ảnh chụp gần (`multiface.thin_closeups`) — THỬ NGHIỆM, mặc định tắt:** trước đây loại mọi ảnh không thấy trọn khăn, mất đúng ảnh nét nhất (15–29 px/mm so với 7). Bật cùng `thin_even_shading`. Độ tương phản chi tiết quanh hình thêu gấp 1,7–2,7 lần r2.
+- **Bỏ:** `fill_rim_from_faces` có sẵn cho luồng này (lấp theo vị trí trên ảnh texture, dễ lấy màu mảng khác khi texture chia nhiều mảng).
+
+## 2026-12-28 — Chi tiết nhỏ lấy từ một ảnh chỉ định (`multiface.rigid_detail_photos`) — THỬ NGHIỆM, mặc định tắt
+- Kim móc 6526KL685: Metashape trộn nhiều ảnh lệch nhau 1–2 px, chữ khắc "0.90 mm" nhòe và lấm tấm chói. Tăng cỡ texture vô ích (texture ~238 điểm/mm, ảnh chỉ 17–20 px/mm).
+- Chọn: giữ màu nền, thay phần chi tiết nhỏ bằng chi tiết của 1 ảnh do người chỉ định (`core/rigid_detail_photo.py`), bớt vệt chói chạy dọc thân, bỏ sát mép mask. Độ nét so với chính ảnh DSC09437: r3 45% → r4 72%.
+- Bỏ: máy tự chọn ảnh theo độ chính diện (gần như không nét hơn, in thêm vệt chói).
+- Bỏ: gộp 15 ảnh cùng mặt (giống ảnh để riêng 0,69 → 0,73 nhưng nhạt đi rõ), khử nhòe (0,67). Không dùng AI upscale: vẽ thêm chi tiết không có thật. Muốn nét hơn phải chụp gần hơn.
+- Chất liệu (r5): `web_glb_metallic` / `web_glb_roughness` trước đây bị bỏ qua khi GLB do Metashape xuất (luôn 0 / 1, đồng trông như gỗ); nay được ghi vào GLB (`apply_glb_material`, sửa lỗi). Kim móc dùng 0,75 / 0,42, chọn bằng mắt.
+- Lưu project Metashape bị chặn ("Access is denied", phần mềm khác giữ thư mục): bước dựng texture nay tự lưu lại tối đa 5 lần (`save_doc`), trước đây hỏng cả lượt dựng dù GLB đã xuất.
+- Góc nhìn: que dài mà AI không biết chiều đứng nay được đặt nằm ngang màn hình (`lay_long_axis` trong `core/view_orient.py`, **bật sẵn** vì là sửa lỗi: r3 chỉ thấy nửa chiều dài). Que đang đứng thẳng thì giữ nguyên.
+
 ## 2026-12-28 — Vật mảnh, bóng, có STL (kim móc 6526KL685, dài 116 mm, rộng 2 mm) — THỬ NGHIỆM, mặc định tắt
 - **Vì sao:** panel để nguyên không ra được mô hình (r1): ghép chung mọi tư thế chỉ còn ít điểm trên thân kim, khớp STL theo điểm ghép lỗi. Dựng được rồi (r2) thì 6,8 % bề mặt đen, có cả đầu móc.
 - **Khớp bằng viền bóng** (`core/outline_register.py`, `multiface.rigid_outline_register`: off / fallback / always): khớp STL vào viền mask của mọi ảnh cùng lúc, lệch 1,5–1,7 px (~0,08 mm), khoảng 50 giây một tư thế.

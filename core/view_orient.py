@@ -8,7 +8,8 @@ stand thin sheets + write view OBJ" steps in every pipeline and in the re-export
      is the front and which way is up. Every question is asked at least twice with the pictures in
      another order; an answer counts only when two rounds agree. No model / no agreement -> the pose
      from step 1 is kept and the result says so (`needs_review`).
-  3. Shape again: a solid object is levelled on the flat base it stands on.
+  3. Shape again: a solid object is levelled on the flat base it stands on; a rod whose up direction
+     nobody could tell is laid along the screen, full length in view.
 
 Only the GLB and the view OBJ turn. The master OBJ always keeps the scan's coordinates.
 The result is stored in `work/view_orientation.json`, so a re-export (Blender polish, texture fix) of
@@ -348,6 +349,21 @@ def level_on_base(P: np.ndarray, N: np.ndarray, max_tilt_deg: float = 35.0,
     return _tilt_between(best, down), tilt
 
 
+def lay_long_axis(P: np.ndarray, min_ratio: float = 4.0, upright_deg: float = 20.0) -> tuple[np.ndarray, float]:
+    """Rotation that lays a rod (needle, stick, blade) along the screen's x axis, and the angle turned (deg).
+
+    A scan leaves a rod at any slant, often pointing at the viewer so that half its length is lost.
+    Identity when the object is not a rod or already stands upright."""
+    c = P - P.mean(0)
+    w, ax = np.linalg.eigh(np.cov(c[:: max(1, len(c) // 200_000)].T))
+    a = ax[:, 2] if ax[0, 2] >= 0 else -ax[:, 2]
+    ext = np.ptp(c @ ax, axis=0)
+    if ext[2] < min_ratio * max(ext[1], ext[0]) or abs(a[1]) > np.cos(np.radians(upright_deg)):
+        return np.eye(3), 0.0
+    x = np.array([1.0, 0.0, 0.0])
+    return _tilt_between(a, x), float(np.degrees(np.arccos(np.clip(a @ x, -1, 1))))
+
+
 # ------------------------------------------------------------------------------------- entry points
 def _signature(V: np.ndarray) -> list[float]:
     """Pose-dependent size of the raw export: tells whether a stored rotation still applies."""
@@ -428,6 +444,12 @@ def _orient(glb: Path, config: dict[str, Any], artifact_type: str | None, ask: A
                     R = Q @ R
             except Exception as exc:  # the view pose must never fail a finished run
                 info.update(source="shape", needs_review=True, reason=f"AI không trả lời được: {str(exc)[:200]}")
+    if options["auto"] and not thin and not info.get("up_known"):  # nobody knows its pose: at least show its full length
+        L, turned = lay_long_axis(load_glb_surface(glb)[0])
+        if turned > 1.0:
+            bake_glb_rotation(glb, L, {"stl_tex_upright": True})
+            R = L @ R
+            info["laid_deg"] = round(turned, 1)
     info["R"] = np.asarray(R).tolist()
     if state_path.parent.is_dir():
         state_path.write_text(json.dumps(info, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
@@ -454,7 +476,7 @@ def finalize_view_outputs(glb_path: Path, config: dict[str, Any] | None, artifac
                 logger.warning("[GocNhin] Không đặt được góc nhìn chuẩn: %s", exc)
     view = export_viewer_obj_from_glb(glb, logger=logger)
     if info is not None:
-        view["orientation"] = {k: info[k] for k in ("source", "turn_deg", "front", "levelled_deg", "needs_review", "reason",
+        view["orientation"] = {k: info[k] for k in ("source", "turn_deg", "front", "levelled_deg", "laid_deg", "needs_review", "reason",
                                                     "stand", "reused") if k in info}
         if logger:
             logger.info("[GocNhin] %s | %s", "CẦN XEM LẠI" if info.get("needs_review") else "Đã đặt góc nhìn chuẩn",

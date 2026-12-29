@@ -180,3 +180,17 @@ def test_bake_folds_in_the_node_rotation(tmp_path):
     bake_glb_rotation(p, np.eye(3))
     assert np.allclose(before, [120, 80, 40], atol=0.01) and np.allclose(np.ptp(_points(p), axis=0), before, atol=0.01)
     assert b'"rotation"' not in p.read_bytes()[:2000]
+
+
+def test_a_slanted_rod_is_laid_along_the_screen_but_a_standing_one_is_kept(tmp_path, monkeypatch):
+    """6526KL685: a needle pointing at the viewer showed half its length."""
+    monkeypatch.setattr(vo, "default_asker", lambda *a, **k: None)
+    (tmp_path / "work").mkdir()
+    V, F = _box((116, 3, 2))
+    d = np.array([0.45, 0.25, 0.86]) / np.linalg.norm([0.45, 0.25, 0.86])
+    p = tmp_path / "x_textured.glb"
+    _write_glb(p, V @ vo._tilt_between(np.array([1.0, 0, 0]), d).T, F)
+    v = vo.finalize_view_outputs(p, CFG, "rigid-multiface")
+    assert np.ptp(_points(p), axis=0)[0] > 115 and v["orientation"]["laid_deg"] > 50
+    assert vo.lay_long_axis(V[:, [1, 0, 2]])[1] == 0.0  # standing
+    assert vo.lay_long_axis(_box((60, 30, 20))[0])[1] == 0.0  # not a rod

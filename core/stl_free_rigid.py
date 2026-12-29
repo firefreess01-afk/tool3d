@@ -173,6 +173,25 @@ def _audit(master_stl: Path, T_ms_to_master: np.ndarray, cameras_json: Path, min
     )
 
 
+def _retouch_texture(obj: Path, stl: Path, cameras_json: Path, T_path: Path, bad: list[str], mf_cfg: dict[str, Any],
+                     logger: Any) -> dict[str, Any]:
+    """Optional touch-ups on the finished pages, same keys as rigid-multiface: `rigid_unseen_min_cos` (surface photos
+    only see at a grazing angle) and `rigid_detail_photos` (fine detail from named photos). Both off by default."""
+    out: dict[str, Any] = {}
+    poses = [{"cameras_json": cameras_json, "T_ms_to_stl_path": T_path, "exclude": bad}]
+    if float(mf_cfg.get("rigid_unseen_min_cos", 0.0) or 0.0) > 0:
+        from core.rigid_unseen_fix import fill_unpainted
+
+        # pages are filled already: black is real shadow; colours come from surface facing the same way
+        out["grazing"] = fill_unpainted(obj, stl, poses, mf_cfg, logger, black_is_unpainted=False, normal_mm=20.0)
+    if mf_cfg.get("rigid_detail_photos"):
+        from core.rigid_detail_photo import paint_detail
+
+        out["detail_photos"] = paint_detail(obj, poses, list(mf_cfg["rigid_detail_photos"]),
+                                            sigma_px=float(mf_cfg.get("rigid_detail_sigma_px", 5.0)), logger=logger)
+    return out
+
+
 def run_photo_only_rigid_pipeline(
     poses_spec: list[dict[str, Any]],
     out_dir: Path,
@@ -534,6 +553,8 @@ def run_photo_only_rigid_pipeline(
     mtl_path, final_tex = _write_final_master_obj_and_mtl(
         master_uv_obj=master_uv_obj, blended_tex_paths=tex_pages, out_obj_path=final_obj
     )
+    retouch = _retouch_texture(final_obj, synth_stl, joint["cameras_json"], work_dir / "T_ms_to_stl.npy",
+                               audit.get("bad_cameras", []), mf_cfg, logger)
 
     delight_info = None
     if delight_shadow:
@@ -595,6 +616,7 @@ def run_photo_only_rigid_pipeline(
         "texture_files": [str(p) for p in final_tex],
         "cameras_disabled": len(audit.get("bad_cameras", [])),
         "dominant_fill_stats": fill_stats,
+        "retouch": retouch,
         "delight_info": delight_info,
         "web_glb_info": web_glb_info,
     }

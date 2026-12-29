@@ -234,6 +234,55 @@ def select_sharp_texture_cameras(
     return keep if len(keep) >= min_keep else []
 
 
+def closeup_texture_cameras(
+    verts: np.ndarray,
+    cameras_json_path: Path,
+    T_ms_to_stl: np.ndarray,
+    thin_axis: np.ndarray,
+    kept: list[str],
+    min_zoom: float = 1.25,
+    min_cos: float = 0.9,
+    min_cover: float = 0.04,
+    res_px_per_mm: float = 6.0,
+) -> list[dict[str, Any]]:
+    """Near-nadir photos taken closer than the kept frames that show only part of the sheet.
+
+    `score_texture_cameras` wants the whole cloth in the frame, so the operator's close-ups of the
+    embroidery (9172D-2105: 28.8 px/mm against 7.4) never reached the texture. One is taken when it
+    is at least as detailed as the best kept frame over the area it shows.
+    """
+    cams = json.loads(Path(cameras_json_path).read_text(encoding="utf-8"))
+    views = _aligned_cameras(cams, np.asarray(T_ms_to_stl, dtype=np.float64))
+    full = [v for v in views if v["label"] in set(kept)]
+    if not full:
+        return []
+    grid = PlaneGrid(verts, thin_axis, res_px_per_mm=res_px_per_mm)
+    side = 1.0 if np.median([float((v["c_stl"] - grid.pivot) @ grid.n) for v in views]) >= 0 else -1.0
+
+    def zoom(v: dict[str, Any]) -> float:
+        return float(v["sensor"]["f"]) / max(abs(float((v["c_stl"] - grid.pivot) @ grid.n)), 1e-6)
+
+    base_zoom = float(np.median([zoom(v) for v in full]))
+    height, sup = grid.side_height_field(verts, side)
+    inner = ndimage.binary_erosion(sup, iterations=int(round(4 * grid.res)))
+    best = render_ortho(next(v for v in full if v["label"] == kept[0]), grid, height, inner)
+    out = []
+    for v in views:
+        cos = float(-(v["R_c"][:, 2] @ grid.n) * side)
+        if v["label"] in set(kept) or cos < min_cos or zoom(v) < min_zoom * base_zoom:
+            continue
+        img, ok = render_ortho(v, grid, height, inner)
+        cover = float(ok.sum()) / max(float(inner.sum()), 1.0)
+        both = ok & best[1]
+        if cover < min_cover or not both.any():
+            continue
+        d, d0 = _detail(img, both), _detail(best[0], both)
+        if d >= d0:
+            out.append({"label": v["label"], "zoom": round(zoom(v), 1), "base_zoom": round(base_zoom, 1),
+                        "cover": round(cover, 3), "detail": round(d, 2), "detail_best_full": round(d0, 2)})
+    return sorted(out, key=lambda r: -r["zoom"])
+
+
 # ---------------------------------------------------------------------------
 # 2. Front/back pattern offset field
 # ---------------------------------------------------------------------------
@@ -569,7 +618,10 @@ def verify_thin_back_orientation_by_pattern(
 
     gray_a = _load_gray(va["cam"]["photo_path"])
     gray_b = _load_gray(vb0["cam"]["photo_path"])
-    A, ok_a = render_ortho(va, grid, ha, region, gray=gray_a)
+    # Render the whole overlap, score only the inner region: rendering `region` itself left a black
+    # frame around it whose edges matched at every rotation (9172D-2105: 0.48 / 0.49 / 0.52 / 0.49).
+    overlap = sup_a & sup_b
+    A, ok_a = render_ortho(va, grid, ha, overlap, gray=gray_a)
     Ea = ndimage.gaussian_filter(_edge_map(A), 2.0)
 
     # Candidate rotations: always 0 & 180; add 90 & 270 when nearly square (aspect < 1.25)
@@ -595,7 +647,7 @@ def verify_thin_back_orientation_by_pattern(
         vb, _ = _most_nadir(cameras_b, T_cand)
         if vb is None:
             continue
-        B, ok_b = render_ortho(vb, grid, hb, region, gray=gray_b if vb["label"] == vb0["label"] else None)
+        B, ok_b = render_ortho(vb, grid, hb, overlap, gray=gray_b if vb["label"] == vb0["label"] else None)
         Eb = ndimage.gaussian_filter(_edge_map(B), 2.0)
         ncc = _fft_peak_ncc(Ea, Eb, ok_a & ok_b & region, max_shift_px=max_shift_px)
         iou = None
@@ -622,7 +674,13 @@ def verify_thin_back_orientation_by_pattern(
         "ncc_0": s0["ncc"],
         "candidates": public_scores,
     }
-    if best_alt is not None and best_alt["ncc"] >= min_ncc and (best_alt["ncc"] - s0["ncc"]) >= min_ncc_gain:
+    clear = best_alt is not None and best_alt["ncc"] >= min_ncc and (best_alt["ncc"] - s0["ncc"]) >= min_ncc_gain
+    if best_alt is not None and not clear:
+        # small motif on plain cloth: weak peak, but nothing at the other rotations (true rotation
+        # scored >= 1.8x the runner-up on 14 cloths, wrong ones 0.02-0.09 unless the motif repeats)
+        others = max(s["ncc"] for s in scores if s is not best_alt)
+        clear = best_alt["ncc"] >= 0.07 and best_alt["ncc"] >= 2.0 * max(others, 0.0) and best_alt["ncc"] - s0["ncc"] >= 0.04
+    if clear:
         T_out = best_alt["T"]
         if refine_on_flip:
             T_out = _polish_inplane_4dof(pts, cameras_b, T_out, grid)
@@ -641,3 +699,37 @@ def verify_thin_back_orientation_by_pattern(
         f"{best_alt['deg']}deg:{best_alt['ncc']:.4f}" if best_alt else "none",
     )
     return T_b, info
+
+
+def outline_iou(stl_pts: np.ndarray, cameras_json: Path, T: np.ndarray, max_views: int = 10, render_scale: float = 0.25) -> float:
+    """Mean silhouette IoU of the scan against the masks of one pose."""
+    from core.silhouette_qa import preload_camera_masks, score_transform_on_cached_masks, select_spread_cameras
+
+    data = json.loads(Path(cameras_json).read_text(encoding="utf-8"))
+    cached = preload_camera_masks(select_spread_cameras(data, max_views=max_views), data.get("sensors", {}), render_scale=render_scale)
+    if not cached:
+        return 0.0
+    pts = np.asarray(stl_pts, dtype=np.float64)
+    return float(score_transform_on_cached_masks(pts[:: max(1, len(pts) // 60000)], cached, T, dilate_radius=1)[0])
+
+
+def turn_front_instead(
+    stl_pts: np.ndarray,
+    cameras_a: Path,
+    T_a: np.ndarray,
+    cameras_b: Path,
+    T_b: np.ndarray,
+    T_b_turned: np.ndarray,
+    thin_axis: np.ndarray,
+    deg: float,
+    min_gain: float = 0.002,
+) -> tuple[np.ndarray | None, dict[str, float]]:
+    """The pattern check says the faces are `deg` apart, not which one is turned. Return a new pose_1
+    transform when turning the front back (keeping `T_b`) fits the scanned outline better, else None."""
+    grid = PlaneGrid(np.asarray(stl_pts, dtype=np.float64), thin_axis, res_px_per_mm=1.5, cell_mm=2.0)
+    T_a2 = _inplane_rotation_about_pivot(grid.n, grid.pivot, -deg) @ np.asarray(T_a, dtype=np.float64)
+    T_a2 = _polish_inplane_4dof(np.asarray(stl_pts, dtype=np.float64), cameras_a, T_a2, grid)
+    back = 0.5 * (outline_iou(stl_pts, cameras_a, T_a) + outline_iou(stl_pts, cameras_b, T_b_turned))
+    front = 0.5 * (outline_iou(stl_pts, cameras_a, T_a2) + outline_iou(stl_pts, cameras_b, T_b))
+    rep = {"iou_turn_back": round(back, 4), "iou_turn_front": round(front, 4)}
+    return (T_a2 if front >= back + min_gain else None), rep

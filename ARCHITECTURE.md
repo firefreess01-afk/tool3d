@@ -19,7 +19,7 @@ Chi tiết lệnh chạy: `README.md`. Lịch sử cũ: `HANDOFF.md` (dài, ch�
 ```
 - Harness gọi tool mask qua `core/auto_mask.py` → `mask_cli.py` nằm trong tool mask (v4.1 trở lên); bản cũ: `tools/auto_mask_runner.py`. Vật mảnh: model `sam2-auto` (`core/sam2_auto.py` của tool mask). Luôn là subprocess, không import.
 - Kiểm chất lượng: `core/state.py` và `main.py` gọi `core/quality_gate.py` (dừng sớm, chấm cuối), số đo từ `core/photo_check.py`. Hàng đợi của panel: `_batch_worker` trong `app_ui.py` + `core/night_queue.py` (`batch_queue.json`).
-- Vật cứng nhiều tư thế: khớp STL qua `register_rigid_pose` (`core/outline_register.py`: điểm ghép trước, viền bóng dự phòng); mặt không có ảnh: `core/rigid_unseen_fix.py`.
+- Vật cứng nhiều tư thế: khớp STL qua `register_rigid_pose` (`core/outline_register.py`: điểm ghép trước, viền bóng dự phòng); mặt không có ảnh: `core/rigid_unseen_fix.py`; chữ khắc nhòe: `core/rigid_detail_photo.py` (chỉ định ảnh).
 - Gợi ý loại từ ảnh (thử nghiệm): `core/artifact_recognizer.py` → `tools/recognize_runner.py` (subprocess, Python có torch ở `recognize.python`).
 - Điều phối: `core/orchestrator.py` (chuẩn), `core/multiface_orchestrator.py` (nhiều mặt),
   `core/stl_free_orchestrator.py` (không STL; túi vải 2 phom → `core/cloth_bag/pipeline.py` +

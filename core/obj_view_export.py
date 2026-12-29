@@ -94,6 +94,34 @@ def _rewrite_glb_json(raw: bytes, gltf: dict[str, Any]) -> bytes:
     )
 
 
+def apply_glb_material(glb_path: Path, config: dict[str, Any] | None) -> dict[str, float]:
+    """Write `metashape.web_glb_metallic` / `web_glb_roughness` into a GLB baked by Metashape, which always
+    says metallic 0, roughness 1 (bare metal then looks like wood). Unset keys and materials with their
+    own metal-roughness map stay as they are. Returns the factors written."""
+    ms = (config or {}).get("metashape", {}) or {}
+    want: dict[str, float] = {}
+    if float(ms.get("web_glb_metallic") or 0.0) > 0:
+        want["metallicFactor"] = min(float(ms["web_glb_metallic"]), 1.0)
+    if ms.get("web_glb_roughness") is not None:
+        want["roughnessFactor"] = min(max(float(ms["web_glb_roughness"]), 0.0), 1.0)
+    glb_path = Path(glb_path)
+    raw = glb_path.read_bytes()
+    if not want or raw[:4] != b"glTF":
+        return {}
+    n = struct.unpack_from("<I", raw, 12)[0]
+    gltf = json.loads(raw[20 : 20 + n].decode("utf-8"))
+    done = False
+    for mat in gltf.get("materials", []):
+        pbr = mat.setdefault("pbrMetallicRoughness", {})
+        if "metallicRoughnessTexture" not in pbr:
+            pbr.update(want)
+            done = True
+    if not done:
+        return {}
+    glb_path.write_bytes(_rewrite_glb_json(raw, gltf))
+    return want
+
+
 def thin_upright_wanted(config: dict[str, Any] | None, artifact_type: str | None) -> bool:
     """`metashape.web_glb_upright`: "auto" (default: thin 2-sided modes only) | true | false."""
     v = ((config or {}).get("metashape", {}) or {}).get("web_glb_upright", "auto")

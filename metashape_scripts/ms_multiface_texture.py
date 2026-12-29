@@ -30,6 +30,20 @@ from pathlib import Path
 import Metashape
 
 
+def save_doc(doc, *path: str, tries: int = 6) -> None:
+    """doc.save that waits out a file lock: a virus scanner or indexer holding the freshly written
+    .files folder makes Metashape fail with "Access is denied" and would lose a finished build."""
+    for i in range(tries):
+        try:
+            doc.save(*path)
+            return
+        except Exception as exc:
+            if i == tries - 1 or not any(k in str(exc).lower() for k in ("denied", "being used", "can't replace")):
+                raise
+            print(f"[MS] Save blocked ({exc}); trying again in {2 * (i + 1)}s")
+            time.sleep(2 * (i + 1))
+
+
 def resolve_enum(enum_cls_name: str, member_name: str, fallbacks: list[str] | None = None):
     enum_cls = getattr(Metashape, enum_cls_name, None)
     if enum_cls is None:
@@ -278,7 +292,7 @@ def _export_web_pbr_glb(
     finally:
         chunk.transform.matrix = prev_mat
         chunk.model = master_model
-        doc.save()
+        save_doc(doc)
 
     return {
         "out_glb_path": str(out_glb),
@@ -417,7 +431,7 @@ def main(argv: list[str]) -> int:
                 pass
 
         doc = Metashape.Document()
-        doc.save(str(project_path))
+        save_doc(doc, str(project_path))
         chunk = doc.addChunk()
         chunk.crs = None
         chunk.transform.matrix = Metashape.Matrix.Diag([1.0, 1.0, 1.0, 1.0])
@@ -435,7 +449,7 @@ def main(argv: list[str]) -> int:
                     chunk.decimateModel(face_count=args.max_uv_faces)
         print(f"[MS] Running buildUV ({args.mapping_mode}, {args.texture_size}px x {args.page_count})...", flush=True)
         chunk.buildUV(mapping_mode=mapping_enum, page_count=args.page_count, texture_size=args.texture_size)
-        doc.save()
+        save_doc(doc)
         chunk.exportModel(
             path=str(out_obj),
             binary=False,
@@ -486,7 +500,7 @@ def main(argv: list[str]) -> int:
                 pass
 
         doc = Metashape.Document()
-        doc.save(str(project_path))
+        save_doc(doc, str(project_path))
         chunk = doc.addChunk()
         chunk.label = "merged_multiface"
         chunk.crs = None
@@ -590,7 +604,7 @@ def main(argv: list[str]) -> int:
                 chunk.buildTexture(downscale=1, **bt_kwargs_rigid)
             except TypeError:
                 chunk.buildTexture(**bt_kwargs_rigid)
-            doc.save()
+            save_doc(doc)
             chunk.exportModel(
                 path=str(path),
                 binary=False,
@@ -625,7 +639,7 @@ def main(argv: list[str]) -> int:
             _build_and_export(fill_obj)
             for c in usable:
                 c.enabled = True
-            doc.save()
+            save_doc(doc)
             metrics["primary_fill"] = {"primary": primary_id, "fill_obj": str(fill_obj)}
         else:
             if args.average_obj:  # first, so the project keeps the main texture
@@ -681,7 +695,7 @@ def main(argv: list[str]) -> int:
         doc = Metashape.Document()
         doc.open(str(project_path))
         textured_psx = project_path.with_name(f"{project_path.stem}_shared_uv_tex.psx")
-        doc.save(str(textured_psx))
+        save_doc(doc, str(textured_psx))
         chunk = doc.chunk
 
         if args.transform_json and Path(args.transform_json).exists():
@@ -758,7 +772,7 @@ def main(argv: list[str]) -> int:
             chunk.buildTexture(downscale=1, **bt_kwargs)
         except TypeError:
             chunk.buildTexture(**bt_kwargs)
-        doc.save()
+        save_doc(doc)
         chunk.exportModel(
             path=str(out_obj),
             binary=False,
@@ -795,12 +809,12 @@ def main(argv: list[str]) -> int:
         project_path = Path(args.project)
         project_path.parent.mkdir(parents=True, exist_ok=True)
         doc = Metashape.Document()
-        doc.save(str(project_path))
+        save_doc(doc, str(project_path))
         chunk = doc.addChunk()
         chunk.crs = None
         chunk.transform.matrix = Metashape.Matrix.Diag([1.0, 1.0, 1.0, 1.0])
         chunk.importModel(path=str(args.stl), format=obj_fmt, shift=Metashape.Vector([0.0, 0.0, 0.0]))
-        doc.save()
+        save_doc(doc)
 
         web_info = _export_web_pbr_glb(
             doc,

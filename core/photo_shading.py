@@ -140,6 +140,7 @@ def even_photo_shading(
     align: bool = True,
     max_shift_mm: float = 4.0,
     logger: logging.Logger | None = None,
+    partial: set[str] | None = None,
 ) -> dict[str, Any]:
     """Write evened copies of the photos in `labels`. Returns {"photo_paths": {label: path}, "photos": [...]}."""
     log = logger or logging.getLogger(__name__)
@@ -158,7 +159,7 @@ def even_photo_shading(
             rgb = np.asarray(im.convert("RGB"), dtype=np.float32)
         ch = [render_ortho(v, grid, height, sup, gray=rgb[..., k]) for k in range(3)]
         ok = ch[0][1] & sup
-        if ok.sum() < 0.3 * sup.sum():
+        if ok.sum() < (0.03 if v["label"] in (partial or ()) else 0.3) * sup.sum():
             return None
         return np.stack([smooth_masked(c[0], ok, sigma_mm * grid.res) for c in ch], axis=-1), ok
 

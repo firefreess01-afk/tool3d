@@ -9,6 +9,7 @@ Sửa tiếp thì làm trong bản chốt (hoặc bản mới chép từ nó); r
 |---|---|---|---|
 | Dao 6700-kl859 | `r5_20261226` | người dùng đã chốt | Metashape, Blender, script `work/cach_dung_r5/` |
 | Giỏ mây 181m-32 | `r4_20261227` | người dùng đã chốt (2026-12-28); r3 + mặt ngoài phía đáy của r2 | Metashape (texture 2 trang, xem dưới), script `work/cach_dung_r4/` |
+| Khăn 9172D-2105 (đôi chim) | `r2_20261228` | người dùng đã chốt (2026-12-28) | Metashape, Blender |
 | Khăn 12895D-2576 (hoa sen) | `r2_20261225` | chờ duyệt | Metashape, Blender |
 | Khăn 8211D-1923(1) | `r2_20261225` | chờ duyệt | Metashape, Blender |
 | Khăn 8211D-1923(2) | `r2_20261225` | chờ duyệt | Metashape, Blender |

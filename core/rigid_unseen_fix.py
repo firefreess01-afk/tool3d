@@ -228,15 +228,25 @@ def unpainted_faces(mesh: dict[str, Any], imgs: list[np.ndarray]) -> np.ndarray:
     return hole[mesh["fv"]].any(axis=1)
 
 
-def blend_in_colour(mesh: dict[str, Any], imgs: list[np.ndarray], bad: np.ndarray, k: int = 400) -> None:
+def blend_in_colour(mesh: dict[str, Any], imgs: list[np.ndarray], bad: np.ndarray, k: int = 400,
+                    normal_mm: float = 0.0) -> None:
     """Paint (in place) the ``bad`` faces with colours interpolated from the good surface around them
-    (inverse square distance, per vertex, linear inside a face)."""
+    (inverse square distance, per vertex, linear inside a face). ``normal_mm`` > 0: surface facing
+    another way counts as that much farther, so a 2 mm handle does not take the colour of its other side."""
     from scipy.spatial import cKDTree
 
     V, fv, uv, pages = mesh["V"], mesh["fv"], mesh["uv"], mesh["pages"]
     good = np.where(~bad)[0]
     col = _sample_at(good, np.full((len(good), 2), 1.0 / 3.0), uv, pages, imgs)
-    d, i = cKDTree(mesh["centers"][good]).query(V[fv[bad]].reshape(-1, 3), k=min(k, len(good)), workers=-1)
+    src, dst = mesh["centers"][good], V[fv[bad]].reshape(-1, 3)
+    if normal_mm > 0:
+        n = face_normals(V, fv)
+        vn = np.zeros_like(V)
+        for c in range(3):
+            np.add.at(vn, fv[:, c], n)
+        vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
+        src, dst = np.hstack([src, n[good] * normal_mm]), np.hstack([dst, vn[fv[bad]].reshape(-1, 3) * normal_mm])
+    d, i = cKDTree(src).query(dst, k=min(k, len(good)), workers=-1)
     w = 1.0 / (d.reshape(len(d), -1) ** 2 + 1e-4)
     corner = np.einsum("nk,nkc->nc", w / w.sum(axis=1, keepdims=True), col[i.reshape(len(d), -1)]).reshape(-1, 3, 3)
     ids = np.where(bad)[0]
@@ -262,6 +272,8 @@ def fill_unpainted(
     mf_cfg: dict[str, Any],
     logger: logging.Logger | None = None,
     average_obj: Path | None = None,
+    black_is_unpainted: bool = True,
+    normal_mm: float = 0.0,
 ) -> dict[str, Any]:
     """Rigid build without a primary pose: faces no photo painted.
 
@@ -270,6 +282,7 @@ def fill_unpainted(
     2. The rest copies the nearest painted surface. ``rigid_unseen_min_cos`` > 0 also redoes faces
        that photos only see at a more grazing angle than that (thin round rods: mirror streaks of
        the table), and then blends colours in smoothly from around instead of copying texture.
+    ``black_is_unpainted`` False: the pages were already filled, so black there is a real dark spot.
     ``poses``: [{cameras_json, T_ms_to_stl_path, exclude}]. Never raises; "changed" says if pages were rewritten."""
     from PIL import Image
 
@@ -280,7 +293,7 @@ def fill_unpainted(
         Image.MAX_IMAGE_PIXELS = None
         mesh = read_obj_mesh(Path(obj_path))
         imgs = [np.array(Image.open(p).convert("RGB")) for p in mesh["page_imgs"]]
-        bad = unpainted_faces(mesh, imgs)
+        bad = unpainted_faces(mesh, imgs) if black_is_unpainted else np.zeros(len(mesh["fv"]), dtype=bool)
         rep: dict[str, Any] = {"unpainted_faces": int(bad.sum()), "changed": False}
         if average_obj is not None and bad.any() and not bad.all():
             avg = read_obj_mesh(Path(average_obj))
@@ -310,7 +323,7 @@ def fill_unpainted(
             bad |= ~ok
         if bad.any() and not bad.all():
             if min_cos > 0:
-                blend_in_colour(mesh, imgs, bad)
+                blend_in_colour(mesh, imgs, bad, normal_mm=normal_mm)
             else:  # No through-thickness copy: the far side of a solid body is another picture.
                 rep.update(fix_unseen_texels(mesh, imgs, ~bad, mirror_max_mm=0.0,
                                              clone_max_mm=float(mf_cfg.get("rigid_unseen_clone_max_mm", 40.0)), logger=log))

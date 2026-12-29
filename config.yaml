@@ -138,6 +138,10 @@ multiface:
   thin_pattern_orientation_check: true   # thin-2sided: kiểm tra hướng 0/90/180/270° mặt B theo họa tiết xuyên vải
   thin_pattern_orientation_min_gain: 0.06
   thin_even_shading: false      # thin-2sided: bù bóng che loang trên ảnh nét trước khi tô (chống mảng sáng tối) — thử nghiệm
+  thin_relief_sync: false       # thin-2sided: khớp màu ảnh vào hình thêu nổi trên bản quét (cần STL quét đủ 2 mặt) — thử nghiệm
+  thin_closeups: false          # thin-2sided: dùng cả ảnh chụp gần chỉ thấy một phần khăn; bật cùng thin_even_shading — thử nghiệm
+  thin_edge_clean: false        # thin-2sided: mép lấn ra ngoài vải dính màu bàn → lấy lại màu vải ngay phía trong, cùng mặt — thử nghiệm
+  thin_edge_clean_mm: 2.0       # chỉ xét trong khoảng này tính từ mép
   # Mode C (`soft-deformable`: pillows, stuffed bags with straps)
   tps_anchors: 300              # Coarse visible anchors (Stage 2 auto-refines to 2.5x = 750 ruffle-biased anchors)
   tps_max_displacement_ratio: 0.16  # Max deformation cap (16% of object diagonal for floppy ruffles/straps)
@@ -204,6 +208,8 @@ multiface:
   rigid_unseen_fix: true           # có rigid_primary_pose: mặt không ảnh nào thấy rõ (mặt dưới dây quai, khe): lấy vân mặt đối diện xuyên độ dày, không thì nhân bản vân bề mặt gần nhất trong 3D (core/rigid_unseen_fix.py). Không có primary: chỉ mặt Metashape bỏ trống (đen)
   rigid_unseen_average: false      # THỬ NGHIỆM 2026-12-28 (kim móc): dựng thêm 1 texture kiểu trung bình (+15-30 giây) để lấp mặt mà kiểu mosaic bỏ trống dù ảnh có thấy (vật mảnh, mask sát mép)
   rigid_unseen_min_cos: 0.0        # THỬ NGHIỆM 2026-12-28 (kim móc 6526KL685): >0 = làm lại cả mặt mà mọi ảnh chỉ thấy xiên hơn mức này (0.35 ~ 70 độ); que tròn bóng hay bị vệt trắng phản chiếu mặt bàn ở đó; chỗ làm lại được nội suy màu mềm từ hai bên. 0 = tắt
+  rigid_detail_photos: []          # THỬ NGHIỆM 2026-12-28 (kim móc): tên ảnh (vd [DSC09437]) lấy chi tiết nhỏ cho mặt nó nhìn thấy, màu nền giữ nguyên; dùng khi chữ khắc bị nhòe vì trộn nhiều ảnh (core/rigid_detail_photo.py). [] = tắt
+  rigid_detail_sigma_px: 5         # THỬ NGHIỆM 2026-12-28 (thùng tôn 6787KL.946): độ rộng chi tiết lấy từ các ảnh trên. 5 = chỉ chữ khắc; ~40 + chừng 10 ảnh nét phủ kín vật = trả lại cả đốm gỉ, vân kẽm bị trộn bệt
   rigid_unseen_trusted_px_per_mm: 3.0
   rigid_unseen_mirror_max_mm: 8
   rigid_unseen_clone_max_mm: 40

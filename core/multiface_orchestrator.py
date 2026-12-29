@@ -478,8 +478,10 @@ def joint_alignment_quality(
     members: dict[str, str] = joint_spec.get("members", {})
     total: dict[str, int] = {}
     aligned: dict[str, int] = {}
+    # photos switched off as blurry before alignment say nothing about whether the pose connected
+    off = {str(c.get("label", "")) for c in cams if c.get("enabled") is False and not c.get("aligned")}
     for stem, pid in members.items():
-        total[pid] = total.get(pid, 0) + 1
+        total[pid] = total.get(pid, 0) + (stem not in off)
     for c in cams:
         pid = members.get(str(c.get("label", "")))
         if pid and c.get("aligned") and c.get("transform_c2w"):
@@ -487,7 +489,7 @@ def joint_alignment_quality(
     ratios = {pid: aligned.get(pid, 0) / max(1, n) for pid, n in total.items()}
     audit = reg_metrics.get("silhouette_audit") or {}
     med_iou = float(audit.get("median_iou") or 0.0)
-    detail = ", ".join(f"{pid} {aligned.get(pid, 0)}/{total[pid]}" for pid in sorted(total)) + f" | median IoU {med_iou:.3f}"
+    detail = ", ".join(f"{pid} {aligned.get(pid, 0)}/{total[pid]}" for pid in sorted(total)) + (f" ({len(off)} blurry photos off)" if off else "") + f" | median IoU {med_iou:.3f}"
     weak = [pid for pid, r in ratios.items() if r < min_pose_aligned_ratio]
     if weak:
         return False, f"poses not connected ({', '.join(weak)}): {detail}"
@@ -1248,20 +1250,34 @@ def run_multiface_pipeline(
                         )
                         reg_m["thin_pattern_orientation"] = ori_info
                         if ori_info.get("applied"):
-                            np.save(str(t_ms_to_stl_path), T2_checked)
-                            np.save(str(p_work / "T_total.npy"), np.linalg.inv(T2_checked))
+                            from core.thin_pattern_sync import turn_front_instead
+
+                            p0 = pose_results[0]
+                            T1_turned, which = turn_front_instead(
+                                stl_pts, p0["cameras_json"], T1, p_cams, T2, T2_checked, thin_axis, ori_info["chosen_deg"]
+                            )
+                            ori_info.update(which, turned_pose="pose_2" if T1_turned is None else p0["pose_id"])
+                            logger.info("Outline fit picks the turned face: %s (%s)", ori_info["turned_pose"], which)
+                            t_dir, t_cams, T_new, t_reg = (
+                                (p_work, p_cams, T2_checked, reg_m) if T1_turned is None
+                                else (Path(p0["work_dir"]), p0["cameras_json"], T1_turned, p0["reg_metrics"])
+                            )
+                            np.save(str(t_dir / "T_ms_to_stl.npy"), T_new)
+                            np.save(str(t_dir / "T_total.npy"), np.linalg.inv(T_new))
                             audit_new = audit_all_cameras_iou(
                                 stl_pts=stl_pts,
-                                cameras_json_path=p_cams,
-                                T_ms_to_stl=T2_checked,
+                                cameras_json_path=t_cams,
+                                T_ms_to_stl=T_new,
                                 min_camera_iou=float(config.get("registration", {}).get("min_camera_iou", 0.76)),
                                 render_scale=0.15,
                                 logger=logger,
                             )
-                            (p_work / "camera_iou.json").write_text(
+                            (t_dir / "camera_iou.json").write_text(
                                 json.dumps(audit_new, indent=2, ensure_ascii=False), encoding="utf-8"
                             )
-                            reg_m["silhouette_audit"] = audit_new
+                            t_reg["silhouette_audit"] = audit_new
+                            if T1_turned is not None:
+                                state.mark_stage_done(f"stage3_register_{p0['pose_id']}", p0["reg_metrics"])
                     except Exception as exc_ori:
                         logger.warning("Thin-2sided pattern orientation check skipped: %s", exc_ori)
             else:
@@ -1488,6 +1504,12 @@ def run_multiface_pipeline(
                 average_obj=average_obj if use_average else None,
             )
             late_glb |= tex_metrics["unpainted_fill"]["changed"]  # the GLB baked with the texture has the holes
+        if mf_cfg.get("rigid_detail_photos"):
+            from core.rigid_detail_photo import paint_detail
+
+            tex_metrics["detail_photos"] = paint_detail(final_obj_path, pose_results, list(mf_cfg["rigid_detail_photos"]),
+                                                        sigma_px=float(mf_cfg.get("rigid_detail_sigma_px", 5.0)), logger=logger)
+            late_glb |= tex_metrics["detail_photos"]["changed"]
         if photo_prep:
             tex_metrics["photo_prep"] = photo_prep
         if weave_gaps:
@@ -1513,6 +1535,10 @@ def run_multiface_pipeline(
             else:
                 tex_metrics["web_glb_info"] = _metashape_web_glb()
             tex_metrics["out_glb_path"] = str(final_glb_path) if final_glb_path.exists() else None
+        if final_glb_path.exists():
+            from core.obj_view_export import apply_glb_material
+
+            tex_metrics["web_glb_material"] = apply_glb_material(final_glb_path, config)
 
     else:
         # Shared-UV projection per pose + multi-pose UV blending
@@ -1620,11 +1646,21 @@ def run_multiface_pipeline(
                                 iou_bad = set(json.loads(pr["camera_iou_json"].read_text(encoding="utf-8")).get("bad_cameras", []))
                                 keep = [k for k in keep if k not in iou_bad]
                                 rep["kept"] = keep
+                            close = []
+                            if len(keep) >= 6 and bool(mf_cfg.get("thin_closeups", False)):
+                                from core.thin_pattern_sync import closeup_texture_cameras
+
+                                close = closeup_texture_cameras(
+                                    verts_by_pose[pid], pr["cameras_json"], np.load(str(pr["T_ms_to_stl_path"])), axis, keep
+                                )
+                                rep["closeups"] = close
+                                keep = keep + [c["label"] for c in close]
                             if len(keep) >= 6:
                                 cams_all = json.loads(Path(pr["cameras_json"]).read_text(encoding="utf-8"))
                                 bad = sorted(c["label"] for c in cams_all.get("cameras", []) if c["label"] not in set(keep))
                                 sharps[pid].write_text(
-                                    json.dumps({"bad_cameras": bad, "allow_bulk_disable": True, "kept": keep}, indent=2),
+                                    json.dumps({"bad_cameras": bad, "allow_bulk_disable": True, "kept": keep,
+                                                "closeups": [c["label"] for c in close]}, indent=2),
                                     encoding="utf-8",
                                 )
                                 _thin_sharp_json[pid] = sharps[pid]
@@ -1632,10 +1668,34 @@ def run_multiface_pipeline(
                                     "Sharp texture cameras (%s): %d near-nadir frames kept (%s)",
                                     pid, len(keep), ", ".join(keep),
                                 )
+                                if close:
+                                    logger.info("Close-ups added (%s): %s", pid, close)
                         except Exception as exc_s:
                             logger.warning("Sharp camera scoring failed on %s: %s", pid, exc_s)
 
-                if use_sync:
+                relief_ok = False
+                if bool(mf_cfg.get("thin_relief_sync", False)) and all(best_cam.values()):
+                    from core.thin_relief_sync import relief_sync
+                    from core.uv_blender import parse_obj_uv_geometry
+
+                    try:
+                        moved, r_info = relief_sync(
+                            v, parse_obj_uv_geometry(master_uv_obj)[2], [
+                                {"verts": verts_by_pose[pr["pose_id"]], "cameras_json": pr["cameras_json"],
+                                 "T": np.load(str(pr["T_ms_to_stl_path"])), "camera": best_cam[pr["pose_id"]]}
+                                for pr in pose_results
+                            ], axis, logger=logger,
+                        )
+                        thin_sync_report["relief"] = r_info
+                        if moved is not None:
+                            relief_ok = True
+                            for pr, nv in zip(pose_results, moved):
+                                verts_by_pose[pr["pose_id"]] = nv
+                                changed[pr["pose_id"]] = True
+                            sync_p.write_text(json.dumps(thin_sync_report, indent=2), encoding="utf-8")
+                    except Exception as exc_r:
+                        logger.warning("Relief sync failed (%s); keeping the outline fit.", exc_r)
+                if use_sync and not relief_ok:  # both faces on the scan relief already coincide
                     pa, pb = pose_results[0], pose_results[1]
                     try:
                         na, nb, s_info = sync_two_sided_patterns(
@@ -1660,7 +1720,7 @@ def run_multiface_pipeline(
                         verts_by_pose[pb["pose_id"]] = nb
                         changed[pa["pose_id"]] = changed[pb["pose_id"]] = True
                     thin_sync_report.update(s_info)
-                    sync_p.write_text(json.dumps(s_info, indent=2), encoding="utf-8")
+                    sync_p.write_text(json.dumps(thin_sync_report, indent=2), encoding="utf-8")
 
                 for pr in pose_results:
                     pid = pr["pose_id"]
@@ -1804,6 +1864,7 @@ def run_multiface_pipeline(
                             thin_axis if thin_axis is not None else detect_thin_normal_axis(stl_pts),
                             json.loads(_thin_sharp_json[pid].read_text(encoding="utf-8"))["kept"],
                             pr["work_dir"] / "even_photos", logger=logger,
+                            partial=set(json.loads(_thin_sharp_json[pid].read_text(encoding="utf-8")).get("closeups", [])),
                         )
                         even_json = pr["work_dir"] / "even_photos.json"
                         even_json.write_text(json.dumps(even["photo_paths"], indent=2), encoding="utf-8")
@@ -1943,6 +2004,17 @@ def run_multiface_pipeline(
                         else None
                     ),
                 )
+            if artifact_type == "thin-2sided" and num_pages == 1 and bool(mf_cfg.get("thin_edge_clean", False)):
+                from core.thin_edge_clean import clean_edge_of_poses
+
+                try:
+                    b_info["edge_clean"] = clean_edge_of_poses(
+                        out_page, master_uv_obj, thin_axis if thin_axis is not None else detect_thin_normal_axis(stl_pts),
+                        [json.loads(Path(pr["cameras_json"]).read_text(encoding="utf-8")) for pr in pose_results],
+                        band_mm=float(mf_cfg.get("thin_edge_clean_mm", 2.0)), logger=logger,
+                    )
+                except Exception as exc_e:
+                    logger.warning("Thin edge clean skipped (%s)", exc_e)
             blended_pages.append(out_page)
             blend_reports.append(b_info)
 

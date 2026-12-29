@@ -192,3 +192,29 @@ def test_deskew_squares_sheet_and_keeps_turn(tmp_path):
     assert stand_thin_glb_upright(p, deskew=True)["applied"] is False  # idempotent
     info = stand_thin_glb_upright(p, deskew=True, turn_deg=90)
     assert abs(info["width_m"] - 0.360) < 1e-3 and abs(info["height_m"] - 0.400) < 1e-3
+
+
+def test_material_from_config_is_written_and_geometry_kept(tmp_path):
+    from core.obj_view_export import apply_glb_material
+
+    p = tmp_path / "x.glb"
+    _write_glb(p, [[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
+    raw = p.read_bytes()
+    n = struct.unpack_from("<I", raw, 12)[0]
+    g = json.loads(raw[20 : 20 + n])
+    g["materials"] = [{"pbrMetallicRoughness": {"metallicFactor": 0.0, "roughnessFactor": 1.0}},
+                      {"pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": 0}}}]
+    js = json.dumps(g).encode()
+    js += b" " * (-len(js) % 4)
+    rest = raw[20 + n :]
+    p.write_bytes(struct.pack("<4sII", b"glTF", 2, 20 + len(js) + len(rest)) + struct.pack("<I4s", len(js), b"JSON") + js + rest)
+    before = p.read_bytes()
+    assert apply_glb_material(p, {"metashape": {"web_glb_metallic": 0.0, "web_glb_roughness": None}}) == {}
+    assert p.read_bytes() == before
+    apply_glb_material(p, {"metashape": {"web_glb_metallic": 0.75, "web_glb_roughness": 0.42}})
+    out = p.read_bytes()
+    n = struct.unpack_from("<I", out, 12)[0]
+    m = json.loads(out[20 : 20 + n])["materials"]
+    assert m[0]["pbrMetallicRoughness"] == {"metallicFactor": 0.75, "roughnessFactor": 0.42}
+    assert m[1]["pbrMetallicRoughness"] == {"metallicRoughnessTexture": {"index": 0}}
+    assert out[20 + n :] == rest and struct.unpack_from("<I", out, 8)[0] == len(out)

@@ -194,3 +194,49 @@ def test_verify_thin_back_orientation_fixes_180_and_keeps_0(tmp_path: Path):
     assert info_fix["applied"] is True, info_fix
     assert info_fix["chosen_deg"] == 180
     assert np.allclose(T_fixed[:3, :3], np.eye(3), atol=1e-6)
+
+
+def test_verify_thin_back_orientation_small_motif_on_plain_weave(tmp_path: Path):
+    """9172D-2105: one small motif near a corner, the two faces' weave uncorrelated. The frame of the
+    scored region must not drown it (all rotations used to score about the same)."""
+    n = int(240 * PX_MM)
+    yy, xx = np.mgrid[0:n, 0:n] / PX_MM - 120.0
+    rng = np.random.default_rng(3)
+    sensor = {"width": 2000, "height": 2000, "f": 4800.0, "cx": 0.0, "cy": 0.0}
+    paths = {}
+    for pid, z, surf in (("a", 600.0, 1.5), ("b", -600.0, -1.5)):
+        pat = 150.0 + rng.normal(0.0, 6.0, (n, n))
+        pat[(xx > 45) & (xx < 63) & (yy > 45) & (yy < 55)] = 215.0
+        pat[(xx > 52) & (xx < 57) & (yy > 36) & (yy < 66)] = 215.0
+        photo = tmp_path / f"{pid}.png"
+        cam = _camera(pid, z, photo)
+        Image.fromarray(_render(pat, cam, sensor, surf)).save(photo)
+        cj = tmp_path / f"cams_{pid}.json"
+        cj.write_text(json.dumps({"sensors": {"0": sensor}, "cameras": [cam]}), encoding="utf-8")
+        paths[pid] = cj
+    gy, gx = np.mgrid[-100:100.5:2.0, -100:100.5:2.0]
+    top = np.stack([gx.ravel(), gy.ravel(), np.full(gx.size, 1.5)], axis=1)
+    pts = np.vstack([top, top * [1, 1, -1]])
+    for T_b, deg in ((np.eye(4), 0), (np.diag([-1.0, -1.0, 1.0, 1.0]), 180)):
+        _, info = verify_thin_back_orientation_by_pattern(
+            pts, paths["a"], np.eye(4), paths["b"], T_b, np.array([0.0, 0.0, 1.0]), refine_on_flip=False
+        )
+        assert info["chosen_deg"] == deg, info
+        ncc = {c["deg"]: c["ncc"] for c in info["candidates"]}
+        assert ncc[deg] > 2 * max(v for k, v in ncc.items() if k != deg), info
+
+
+def test_turn_front_instead_picks_the_face_that_misses_the_outline(monkeypatch):
+    """The faces are 180 deg apart: turn the one whose outline fits worse, not always the back."""
+    import core.thin_pattern_sync as tps
+
+    gx, gy = np.meshgrid(np.arange(-60, 61, 2.0), np.arange(-50, 51, 2.0))
+    pts = np.vstack([np.c_[gx.ravel(), gy.ravel(), np.full(gx.size, z)] for z in (0.3, -0.3)])
+    axis = np.array([0.0, 0.0, 1.0])
+    turned = np.diag([-1.0, -1.0, 1.0, 1.0])
+    monkeypatch.setattr(tps, "_polish_inplane_4dof", lambda p, c, T, g: T)
+    monkeypatch.setattr(tps, "outline_iou", lambda p, cams, T: 0.98 if np.allclose(T, np.eye(4), atol=1e-6) else 0.95)
+    new, rep = tps.turn_front_instead(pts, "a", turned, "b", np.eye(4), turned, axis, 180)
+    assert new is not None and np.allclose(new, np.eye(4), atol=1e-6) and rep["iou_turn_front"] > rep["iou_turn_back"]
+    keep, _ = tps.turn_front_instead(pts, "a", np.eye(4), "b", turned, np.eye(4), axis, 180)
+    assert keep is None

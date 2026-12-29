@@ -358,10 +358,15 @@ def _try_chunk_merge_alignment(
         logger.warning("Chunk align+merge failed (%s) -> next method.", exc)
         return None
     per_pose = align_m.get("aligned_per_pose", {})
-    totals = {pid: sum(1 for v in members.values() if v == pid) for pid in set(members.values())}
+    try:  # photos switched off as blurry do not count against their pose
+        off = {str(c.get("label", "")) for c in json.loads(cams.read_text(encoding="utf-8")).get("cameras", [])
+               if c.get("enabled") is False and not c.get("aligned")}
+    except (OSError, ValueError):
+        off = set()
+    totals = {pid: sum(1 for k, v in members.items() if v == pid and k not in off) for pid in set(members.values())}
     min_ratio = float(mf_cfg.get("photo_only_joint_min_ratio", 0.6))
     detail = ", ".join(f"{pid} {per_pose.get(pid, 0)}/{n}" for pid, n in sorted(totals.items()))
-    weak = [pid for pid, n in totals.items() if per_pose.get(pid, 0) < min_ratio * n]
+    weak = [pid for pid, n in totals.items() if not per_pose.get(pid, 0) or per_pose.get(pid, 0) < min_ratio * n]
     if weak or not mesh.exists():
         logger.warning("Chunk align+merge REJECTED (%s) -> next method.", detail)
         return None
